@@ -20,7 +20,11 @@ export const CHAPTERS: ChapterDef[] = [
 const SEGL = 2300;
 
 /** группы врагов: участок, место, кто. Просыпаются, когда кто-то из отряда подходит снизу */
-export interface Group { seg: number; x: number; y: number; kinds: Kind[]; boss?: boolean }
+export interface Group { seg: number; x: number; y: number; kinds: Kind[]; boss?: boolean; /** кладбище: все встают из могил */ grave?: boolean }
+/** с какой главы (с 0) появляется каждый враг: по ходу сюжета — всё новые и злее */
+export const NEW_AT: Record<Kind, number> = { zombie: 0, rat: 0, grave: 0, runner: 1, bloater: 1, hyena: 2, spitter: 2, armored: 3, brute: 4, screamer: 4, panther: 5, bear: 6, boss: 7 };
+/** насколько монстры этой главы сильнее первой: здоровье, скорость, укус */
+export const chapterPower = (ch = CH) => ({ hp: 1 + 0.12 * ch, sp: 1 + 0.025 * ch, dmg: 1 + 0.06 * ch });
 const z = (n: number, k: Kind = "zombie") => Array<Kind>(Math.max(0, Math.round(n))).fill(k);
 
 // раскладка текущей главы (живые привязки: main видит новые значения после setChapter)
@@ -60,21 +64,27 @@ export function setChapter(ch: number) {
     const d = CH * 0.6 + k * 0.4;
     for (let i = 0; i < 4; i++) {
       const [xa, xb] = laneX(), y = y0 + ((y1 - y0) * (i + 0.5)) / 4, x = xa + rnd() * (xb - xa), last = i === 3;
-      const kinds: Kind[] = [...z(4 + d * 1.4 + i), ...(d > 0.3 ? z(1 + d * 0.8, "runner") : [])];
-      if (d > 0.4 && rnd() < 0.55) kinds.push(...z(1 + d * 0.3, "bloater"));
-      if (d > 0.8 && (last || rnd() < 0.6)) kinds.push(...z(1 + d * 0.45, "armored"));
-      if (d > 1.6 && (last || rnd() < 0.35)) kinds.push(...z(d * 0.25, "brute"));
+      const has = (q: Kind) => CH >= NEW_AT[q];
+      // кладбище: на каждом участке одна группа встаёт из-под земли
+      if (i === (k % 2 ? 1 : 2)) {
+        GROUPS.push({ seg: k, x, y, kinds: [...z(3 + d * 0.9, "grave"), ...z(1 + d * 0.5), ...(has("screamer") && rnd() < 0.5 ? ["screamer" as Kind] : [])], grave: true });
+        continue;
+      }
+      const kinds: Kind[] = [...z(4 + d * 1.4 + i), ...(has("runner") ? z(1 + d * 0.8, "runner") : [])];
+      if (has("bloater") && rnd() < 0.55) kinds.push(...z(1 + d * 0.3, "bloater"));
+      if (has("armored") && (last || rnd() < 0.6)) kinds.push(...z(1 + d * 0.45, "armored"));
+      if (has("brute") && (last || rnd() < 0.35)) kinds.push(...z(Math.max(1, d * 0.25), "brute"));
       if ((CH <= 1 || C.theme === "junk" || C.theme === "tunnel") && rnd() < 0.5) kinds.push(...z(2 + rnd() * 3, "rat"));
-      if (C.theme === "waste" && rnd() < 0.6) kinds.push(...z(1 + d * 0.3, "hyena"));
-      if (d > 0.7 && rnd() < 0.6) kinds.push(...z(1 + d * 0.3, "hyena"));
-      if (d > 1.2 && (last || rnd() < 0.4)) kinds.push(...z(1 + d * 0.25, "spitter"));
-      if (d > 2.4 && rnd() < 0.5) kinds.push(...z(d * 0.3, "panther"));
-      if (d > 3 && last) kinds.push("bear");
+      if (has("hyena") && rnd() < (C.theme === "waste" ? 0.8 : 0.6)) kinds.push(...z(1 + d * 0.3, "hyena"));
+      if (has("spitter") && (last || rnd() < 0.4)) kinds.push(...z(1 + d * 0.25, "spitter"));
+      if (has("screamer") && (last || rnd() < 0.3)) kinds.push(...z(d > 4 ? 2 : 1, "screamer"));
+      if (has("panther") && rnd() < 0.5) kinds.push(...z(Math.max(1, d * 0.3), "panther"));
+      if (has("bear") && last) kinds.push("bear");
       GROUPS.push({ seg: k, x, y, kinds });
     }
   }
   // финал: «Хозяин» у плотины
-  if (C.boss) GROUPS.push({ seg: C.segs - 1, x: STORY_W / 2, y: EXIT_Y + 420, kinds: ["boss", "brute", "armored", "armored", "spitter", "spitter", "panther", "bloater"], boss: true });
+  if (C.boss) GROUPS.push({ seg: C.segs - 1, x: STORY_W / 2, y: EXIT_Y + 420, kinds: ["boss", "brute", "armored", "armored", "spitter", "spitter", "panther", "bloater", "screamer"], boss: true });
   WEAPON_CRATES = (C.weapons ?? []).map((w, i) => ({ x: i % 2 ? 420 : 1180, y: w.seg === 0 ? STORY_H - 1500 : GATES[w.seg - 1] - 900, slot: w.slot }));
 }
 setChapter(0);

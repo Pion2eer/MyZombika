@@ -2,7 +2,7 @@
 export type Sfx =
   | "shot" | "casing" | "empty" | "reload" | "hit" | "splat" | "gore" | "thunk" | "ricochet"
   | "step" | "hurt" | "groan" | "growl" | "squeak" | "roar" | "wave" | "over"
-  | "boom" | "pin" | "pickup" | "heal" | "bounce" | "shotgun" | "pistol" | "pump" | "swap" | "armor" | "clang" | "crate" | "beat" | "cricket" | "bird" | "thunder" | "rocket" | "flame" | "saw";
+  | "boom" | "pin" | "pickup" | "heal" | "bounce" | "shotgun" | "pistol" | "pump" | "swap" | "armor" | "clang" | "crate" | "beat" | "cricket" | "bird" | "thunder" | "rocket" | "flame" | "saw" | "dig" | "burst" | "scream";
 
 let ctx: AudioContext | null = null;
 let out: GainNode | null = null;
@@ -10,7 +10,7 @@ let noiseBuf: AudioBuffer | null = null;
 let muted = false;
 const last: Partial<Record<Sfx, number>> = {};
 /** не чаще, чем раз в N секунд (иначе каша из одинаковых звуков) */
-const GAP: Partial<Record<Sfx, number>> = { clang: 0.05, crate: 0.08, hit: 0.03, splat: 0.04, casing: 0.05, thunk: 0.05, ricochet: 0.08, swap: 0.05,  bounce: 0.08, boom: 0.05, flame: 0.09, saw: 0.09, empty: 0.25, groan: 0.35, growl: 0.4, squeak: 0.2 };
+const GAP: Partial<Record<Sfx, number>> = { clang: 0.05, crate: 0.08, hit: 0.03, splat: 0.04, casing: 0.05, thunk: 0.05, ricochet: 0.08, swap: 0.05,  bounce: 0.08, boom: 0.05, flame: 0.09, saw: 0.09, empty: 0.25, groan: 0.35, growl: 0.4, squeak: 0.2, dig: 0.3, burst: 0.1, scream: 0.5 };
 
 let volume = 0.9;
 export function toggleMute() { muted = !muted; if (out) out.gain.value = muted ? 0 : volume; return muted; }
@@ -205,6 +205,21 @@ export function sfx(kind: Sfx, vol = 1) {
     case "roar": // медведь
       voice(t, 1.1, 0.4 * v, 75, 55, 300);
       noise(t, 1.1, 0.2 * v, "lowpass", 700, 200, 1, 0.25);
+      break;
+    case "dig": // земля вспучивается: низкий гул и шорох осыпи
+      tone(t, 1.1, 0.22 * v, "sine", 48, 36, 0.3);
+      noise(t, 1.1, 0.14 * v, "lowpass", 260, 120, 1, 0.4);
+      for (let i = 0; i < 5; i++) noise(t + 0.15 + i * rnd(0.12, 0.2), 0.06, 0.08 * v, "bandpass", rnd(1200, 2400), 900, 3, 0.005);
+      break;
+    case "burst": // земля лопнула, комья летят
+      noise(t, 0.3, 0.4 * v, "lowpass", 1600, 180, 1, 0.005);
+      tone(t, 0.25, 0.3 * v, "sine", 80, 40);
+      for (let i = 0; i < 6; i++) noise(t + 0.25 + i * rnd(0.05, 0.11), 0.05, 0.12 * v, "lowpass", rnd(900, 1600), 300, 1, 0.003);
+      break;
+    case "scream": // крикун: визг с хрипом
+      voice(t, 0.9, 0.35 * v, 260, 420, 1500);
+      voice(t + 0.05, 0.85, 0.2 * v, 390, 600, 2400);
+      noise(t, 0.9, 0.12 * v, "bandpass", 3000, 2000, 2, 0.1);
       break;
     case "wave": // рог: началась волна
       tone(t, 0.9, 0.12 * v, "sawtooth", 110, 104, 0.15, 700);

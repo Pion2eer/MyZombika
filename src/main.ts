@@ -9,7 +9,7 @@ import { t, type Key } from "./i18n";
 const tk = (k: Key, p?: Record<string, string | number>) => (S.touch ? t(k, p).replace(/\s*\([A-Z]\)/g, "") : t(k, p));
 import { settings, openMenu, closeMenu, openOver, openDone, openPause } from "./menu";
 import { startRun } from "./scores";
-import { STORY_W, STORY_H, GATES, CAMPS, START, EXIT_Y, GROUPS, WEAPON_CRATES, CH, CHAPTERS, SEGS, LANE, TUNNEL_Y, setChapter, loadStory, saveStory, unlockChapter, loadHero, saveHero, type StorySave } from "./story";
+import { STORY_W, STORY_H, GATES, CAMPS, START, EXIT_Y, GROUPS, NEW_AT, chapterPower, WEAPON_CRATES, CH, CHAPTERS, SEGS, LANE, TUNNEL_Y, setChapter, loadStory, saveStory, unlockChapter, loadHero, saveHero, type StorySave } from "./story";
 import { makeSliceProps, SLICE_INFO } from "./propVox";
 import { loadGroundFiles, makeGround, makeGroundPatches, makeSplats, HAS_GRASS } from "./groundArt";
 import { loadArtFiles, objArt, HOUSE_NAMES, ART_K, OBJ_K, BUILD_NAMES, buildK } from "./artFiles";
@@ -219,6 +219,125 @@ const PAL_PLATE: Palette = { ...PAL_ZOMBIE_D, FUR: [0x9aa2ac, 0x828a94, 0x6a727c
 const PAL_ZOMBIE_E: Palette = { ...PAL_ZOMBIE_A, SKIN: 0x9a6a5a, SKIN_SH: 0x7a4a3e, FUR: [0x3a4a5a, 0x2e3e4e, 0x26323e], FUR_DARK: [0x2a2420, 0x221e1a, 0x34302a], HAIR: [0x1a1612, 0x221c16, 0x2a2218, 0x14100c], EYE: 0xffd020 };
 /** раздутый: болотно-зелёный, гнойные пятна */
 const PAL_ZOMBIE_F: Palette = { ...PAL_ZOMBIE_A, SKIN: 0x8ab048, SKIN_SH: 0x6a8a30, FUR: [0x9ab04a, 0x7a9a3a, 0xb0c060], FUR_DARK: [0x5a6a2a, 0x4a5a22, 0x6a7a30], HAIR: [0x4a5a22, 0x3a4a1a, 0x5a6a2a, 0x2e3a14], EYE: 0xfff060, EYE_WHITE: 0xc0ff40 };
+/** из могилы: землистая серая кожа, тряпьё в глине */
+const PAL_ZOMBIE_G: Palette = { ...PAL_ZOMBIE_A, SKIN: 0x8a8a6e, SKIN_SH: 0x6a6a52, FUR: [0x5a4a32, 0x4a3c28, 0x6a5638], FUR_DARK: [0x3a2e1e, 0x2e2418, 0x4a3a26], HAIR: [0x3a3226, 0x2e281e, 0x4a4030, 0x241e16], BEARD: [0x4a3e2a, 0x3a3020, 0x5a4a32], EYE: 0xc0ff60, EYE_WHITE: 0xe0ffa0 };
+/** крикун: синюшная кожа, разорванный рот, красные тряпки */
+const PAL_ZOMBIE_H: Palette = { ...PAL_ZOMBIE_B, SKIN: 0x9aa8c0, SKIN_SH: 0x7482a0, FUR: [0x8a2a2a, 0x6e2222, 0x9a3a30], FUR_DARK: [0x4a1a1a, 0x3a1414, 0x5a2420], HAIR: [0x2a2a34, 0x22222a, 0x34343e, 0x1a1a20], EYE: 0xff60ff, EYE_WHITE: 0xffc0ff };
+/** куча земли, из которой лезет зомби: комья с объёмом (свет слева сверху), камешки; серая — красится под землю главы.
+ * mound — горка, mound_hole — лопнувшая горка с чёрной дырой, dirt_ring — разбросанная земля и яма (остаётся на земле) */
+/** текстуры кучи нарисованы вдвое мельче пикселя (чётко при приближении); MOUND_K — во сколько уменьшить на карте */
+const MOUND_K = 0.36;
+function makeMoundTex(scene: Phaser.Scene) {
+  if (scene.textures.exists("mound")) return;
+  const F = 2, W_ = 120, H_ = 88, cx = W_ / 2, cy = H_ / 2 + 10, RX = 42, RY = 27, HT = 26;
+  let sd = 77;
+  const rn = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  const col = (l: number, a = 1) => `rgba(${Math.round(l)},${Math.round(l * 0.93)},${Math.round(l * 0.84)},${a})`;
+  /** высота кучи над точкой (0..1): купол с неровным краем; open — с кратером посередине (-2) */
+  const wob = Array.from({ length: 16 }, () => 0.86 + rn() * 0.28);
+  const bump = (x: number, y: number) => Math.sin(x * 0.55 + y * 0.2) * Math.sin(y * 0.7 - x * 0.25) * 0.06 + Math.sin(x * 1.3 + 2) * Math.sin(y * 1.6 + 1) * 0.03;
+  const hgt = (x: number, y: number, open: boolean) => {
+    const a = Math.atan2(y, x), k = (a / (Math.PI * 2)) * 16, i = Math.floor((k + 16) % 16), f = k - Math.floor(k);
+    const w = wob[i] * (1 - f) + wob[(i + 1) % 16] * f, u = Math.hypot(x / RX, y / RY) / w;
+    if (u >= 1) return -1;
+    let h = Math.pow(1 - u * u, 0.75) + bump(x, y) * (1 - u);
+    if (open) h = u < 0.34 ? -2 : h * Math.min(1, (u - 0.34) * 2.6) * 1.1;
+    return Math.max(0, h);
+  };
+  const canvas = () => { const cv = document.createElement("canvas"); cv.width = W_ * F; cv.height = H_ * F; const c = cv.getContext("2d")!; c.scale(F, F); return [cv, c] as const; };
+  const shadow = (c: CanvasRenderingContext2D) => {
+    const sh = c.createRadialGradient(cx, cy + 3, 4, cx, cy + 3, 52);
+    sh.addColorStop(0, "rgba(22,15,8,0.7)"); sh.addColorStop(0.65, "rgba(30,20,10,0.35)"); sh.addColorStop(1, "rgba(30,20,10,0)");
+    c.fillStyle = sh; c.beginPath(); c.ellipse(cx, cy + 3, 54, 36, 0, 0, Math.PI * 2); c.fill();
+  };
+  const dome = (open: boolean) => {
+    const [cv, c] = canvas();
+    shadow(c);
+    const img = c.getImageData(0, 0, cv.width, cv.height), d = img.data, zb = new Float32Array(cv.width * cv.height).fill(-1e9);
+    const st = 1 / F;
+    for (let y = -RY - 3; y <= RY + 3; y += st) for (let x = -RX - 5; x <= RX + 5; x += st) {
+      const h0 = hgt(x, y, open);
+      if (h0 === -1) continue;
+      const crater = h0 === -2, h = crater ? 0 : h0;
+      const sx = Math.round((cx + x) * F), sy0 = Math.round((cy + y - h * HT) * F), sy1 = Math.round((cy + y) * F);
+      const e = 0.7, hx = Math.max(0, hgt(x + e, y, open)) - Math.max(0, hgt(x - e, y, open)), hy = Math.max(0, hgt(x, y + e, open)) - Math.max(0, hgt(x, y - e, open));
+      const n = Phaser.Math.Clamp(0.82 - hx * 3.2 - hy * 2.4, 0.42, 1.2);
+      const grain = (rn() - 0.5) * 16 + bump(x * 2.3, y * 2.3) * 160;
+      // кратер: темнеет к середине
+      const L0 = crater ? 10 + Math.hypot(x / RX, y / RY) * 70 : (105 + 75 * h) * n + grain;
+      for (let sy = sy0; sy <= sy1; sy++) {
+        if (sx < 0 || sx >= cv.width || sy < 0 || sy >= cv.height) continue;
+        const k = sy * cv.width + sx;
+        if (y < zb[k]) continue;
+        zb[k] = y;
+        const L = Phaser.Math.Clamp(L0 * (sy > sy0 + 1 ? 0.6 : 1), 0, 255), i = k * 4;
+        d[i] = L; d[i + 1] = L * 0.93; d[i + 2] = L * 0.84; d[i + 3] = 255;
+      }
+    }
+    c.putImageData(img, 0, 0);
+    // комья и камешки
+    for (let i = 0; i < 60; i++) {
+      const a = rn() * Math.PI * 2, u = Math.sqrt(rn()) * 0.95, x = Math.cos(a) * u * RX, y = Math.sin(a) * u * RY, h = hgt(x, y, open);
+      if (h < 0.08) continue;
+      const px = cx + x, py = cy + y - h * HT, r = 1.3 + rn() * 2.6 * (1 - u * 0.5);
+      c.fillStyle = col(50, 0.5); c.beginPath(); c.ellipse(px + 0.6, py + 1, r * 1.15, r * 0.85, 0, 0, Math.PI * 2); c.fill();
+      const gr = c.createRadialGradient(px - r * 0.4, py - r * 0.4, 0.2, px, py, r * 1.1);
+      gr.addColorStop(0, col(170 + h * 60)); gr.addColorStop(1, col(95 + h * 30));
+      c.fillStyle = gr; c.beginPath(); c.ellipse(px, py, r * 1.1, r * 0.85, rn(), 0, Math.PI * 2); c.fill();
+      if (rn() < 0.12) { c.fillStyle = "rgba(220,215,204,1)"; c.beginPath(); c.arc(px + 1, py - 1, 0.8 + rn() * 0.8, 0, Math.PI * 2); c.fill(); }
+    }
+    // трещины
+    c.strokeStyle = "rgba(30,20,10,0.7)"; c.lineCap = "round"; c.lineJoin = "round";
+    for (let k = 0; k < (open ? 10 : 6); k++) {
+      const a = rn() * Math.PI * 2; let r = open ? 13 : 3 + rn() * 7;
+      c.lineWidth = open ? 1.3 : 0.9; c.beginPath();
+      for (let s = 0; s < 4; s++) {
+        const aa = a + (rn() - 0.5) * 0.5, x = Math.cos(aa) * r, y = Math.sin(aa) * r * 0.64, h = Math.max(0, hgt(x, y, open));
+        s ? c.lineTo(cx + x, cy + y - h * HT) : c.moveTo(cx + x, cy + y - h * HT);
+        r += 5 + rn() * 5;
+      }
+      c.stroke();
+    }
+    return cv;
+  };
+  scene.textures.addCanvas("mound", dome(false));
+  const hole = dome(true);
+  scene.textures.addCanvas("mound_hole", hole);
+  // передний край кратера: рисуется поверх вылезающего (он как будто внутри ямы)
+  const [rim, rc] = canvas();
+  rc.setTransform(1, 0, 0, 1, 0, 0);
+  rc.drawImage(hole, 0, Math.round((cy - 6) * F), hole.width, hole.height, 0, Math.round((cy - 6) * F), hole.width, hole.height);
+  scene.textures.addCanvas("mound_rim", rim);
+  // яма с разбросанной землёй (остаётся на земле)
+  {
+    const [cv, c] = canvas();
+    shadow(c);
+    c.fillStyle = "rgba(14,9,5,0.95)"; c.beginPath();
+    for (let k = 0; k <= 20; k++) { const a = (k / 20) * Math.PI * 2, r = 11 * (0.75 + rn() * 0.45); c.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.62); } c.fill();
+    for (let i = 0; i < 160; i++) {
+      const a = rn() * Math.PI * 2, u = 0.28 + Math.pow(rn(), 0.7) * 0.8, x = cx + Math.cos(a) * u * 46, y = cy + Math.sin(a) * u * 30, r = (1 - u * 0.5) * (0.8 + rn() * 2.2);
+      c.fillStyle = col(110 + rn() * 70, 1); c.beginPath(); c.ellipse(x, y, r * 1.2, r, rn() * 3, 0, Math.PI * 2); c.fill();
+      c.fillStyle = col(200 + rn() * 55, 0.9); c.beginPath(); c.arc(x - r * 0.3, y - r * 0.35, r * 0.45, 0, Math.PI * 2); c.fill();
+    }
+    scene.textures.addCanvas("dirt_ring", cv);
+  }
+  // ком земли и мягкое облачко пыли (белёсые — красятся)
+  {
+    const cv = document.createElement("canvas"); cv.width = 10; cv.height = 9;
+    const c = cv.getContext("2d")!, gr = c.createRadialGradient(3.5, 3, 0.5, 5, 4.5, 5);
+    gr.addColorStop(0, col(235)); gr.addColorStop(1, col(120));
+    c.fillStyle = col(60); c.beginPath(); c.ellipse(5.3, 5, 4.4, 3.6, 0.3, 0, Math.PI * 2); c.fill();
+    c.fillStyle = gr; c.beginPath(); c.ellipse(5, 4.5, 4, 3.3, 0.3, 0, Math.PI * 2); c.fill();
+    scene.textures.addCanvas("clod", cv);
+    const pv = document.createElement("canvas"); pv.width = pv.height = 32;
+    const p = pv.getContext("2d")!, pg = p.createRadialGradient(16, 16, 1, 16, 16, 16);
+    pg.addColorStop(0, "rgba(255,255,255,0.9)"); pg.addColorStop(0.5, "rgba(255,255,255,0.45)"); pg.addColorStop(1, "rgba(255,255,255,0)");
+    p.fillStyle = pg; p.fillRect(0, 0, 32, 32);
+    scene.textures.addCanvas("puff", pv);
+  }
+}
+/** цвет земли главы для кучи и комьев */
+const EARTH: Record<string, number> = { farm: 0xa07850, road: 0x9a8466, waste: 0xb0905e, town: 0x8a7c6a, junk: 0x8a7458, factory: 0x7e7466, tunnel: 0x7a7470, dam: 0x8a8272 };
 const frameOf = (a: number) => ((Math.round((a / TAU) * FRAMES) % FRAMES) + FRAMES) % FRAMES;
 
 /** Человечек из срезов: тень, ступни, руки, тело, голова (+ оружие у героя). */
@@ -534,7 +653,7 @@ class Humanoid {
 }
 
 // ───────── враги ─────────
-export type Kind = "zombie" | "runner" | "rat" | "hyena" | "panther" | "bear" | "spitter" | "armored" | "brute" | "bloater" | "boss";
+export type Kind = "zombie" | "runner" | "rat" | "hyena" | "panther" | "bear" | "spitter" | "armored" | "brute" | "bloater" | "boss" | "grave" | "screamer";
 const KINDS: Record<Kind, { hp: number; speed: number; r: number; dmg: number; score: number; sprite?: string; size?: number; mass: number; blood: number }> = {
   zombie: { hp: 4, speed: 50, r: 11, dmg: 12, score: 10, mass: 1, blood: 0x4a3a1c },
   runner: { hp: 3, speed: 92, r: 11, dmg: 10, score: 15, mass: 1, blood: 0x4a3a1c },
@@ -552,11 +671,17 @@ const KINDS: Record<Kind, { hp: number; speed: number; r: number; dmg: number; s
   bloater: { hp: 6, speed: 42, r: 15, dmg: 10, score: 30, mass: 2, blood: 0x7a9a2a },
   /** «Хозяин» — финальный босс: огромный зомби из срезов, плюётся залпами, за ним горит земля, теряет руки и латы */
   boss: { hp: 520, speed: 40, r: 30, dmg: 34, score: 1500, mass: 9, blood: 0x5a0c0c },
+  /** из могилы: вылезает из-под земли прямо рядом, в земле и глине, крепче обычного */
+  grave: { hp: 6, speed: 48, r: 11, dmg: 14, score: 20, mass: 1.2, blood: 0x3a2a14 },
+  /** крикун: держится поодаль и вопит — монстры рядом звереют, из земли лезут новые */
+  screamer: { hp: 10, speed: 58, r: 11, dmg: 8, score: 45, mass: 1, blood: 0x5a1a2a },
 };
 /** сколько ударов по броне выдерживает броня «в броне» */
 const ARMOR_PTS = 14;
 /** масштаб фигуры (громила и раздутый — крупнее) */
-const KIND_SCALE: Partial<Record<Kind, number>> = { brute: 1.6, bloater: 1.3, boss: 2.6 };
+const KIND_SCALE: Partial<Record<Kind, number>> = { brute: 1.6, bloater: 1.3, boss: 2.6, screamer: 1.08 };
+/** сколько секунд враг вылезает из земли */
+const RISE = 1.3;
 interface Enemy {
   kind: Kind; x: number; y: number; kx: number; ky: number; hp: number; a: number; ph: number; cool: number; hitT: number;
   /** сюжет: с какого участка (-1 — бродячий); финальный босс */ seg?: number; boss?: boolean;
@@ -577,14 +702,16 @@ interface Enemy {
   /** проверка «застрял»: где был и сколько ждать до проверки */
   sx: number; sy: number; st: number; side: number; sideT: number;
   /** броня (у «в броне»), горит ещё столько секунд, когда следующий ожог */
+  /** вылезает из земли ещё столько секунд; звереет (крик) ещё столько; крикун: до крика; сила главы: скорость и укус */
+  rise?: number; fz?: number; screamT?: number; sp?: number; dm?: number;
   arm?: number; burn?: number; burnT?: number; fireFx?: Phaser.GameObjects.Particles.ParticleEmitter; tankFx?: Phaser.GameObjects.Particles.ParticleEmitter;
 }
 /** детали с врага: [шанс, от, до] */
-const PARTS: Record<Kind, [number, number, number]> = { zombie: [0.05, 1, 1], runner: [0.07, 1, 1], rat: [0.02, 1, 1], hyena: [0.08, 1, 1], panther: [0.3, 1, 2], bear: [1, 4, 6], spitter: [0.35, 1, 2], armored: [0.5, 1, 3], brute: [0.8, 2, 4], bloater: [0.2, 1, 2], boss: [1, 12, 16] };
+const PARTS: Record<Kind, [number, number, number]> = { zombie: [0.05, 1, 1], runner: [0.07, 1, 1], rat: [0.02, 1, 1], hyena: [0.08, 1, 1], panther: [0.3, 1, 2], bear: [1, 4, 6], spitter: [0.35, 1, 2], armored: [0.5, 1, 3], brute: [0.8, 2, 4], bloater: [0.2, 1, 2], boss: [1, 12, 16], grave: [0.1, 1, 1], screamer: [0.5, 1, 3] };
 /** шанс выпадения: [граната, аптечка, бронежилет] */
-const DROP: Record<Kind, [number, number, number]> = { zombie: [0.03, 0.03, 0.01], runner: [0.04, 0.035, 0.015], rat: [0.01, 0.02, 0], hyena: [0.05, 0.04, 0.02], panther: [0.08, 0.06, 0.05], bear: [0.6, 0.6, 0.4], spitter: [0.06, 0.05, 0.03], armored: [0.08, 0.06, 0.12], brute: [0.4, 0.5, 0.3], bloater: [0.06, 0.04, 0], boss: [1, 1, 1] };
+const DROP: Record<Kind, [number, number, number]> = { zombie: [0.03, 0.03, 0.01], runner: [0.04, 0.035, 0.015], rat: [0.01, 0.02, 0], hyena: [0.05, 0.04, 0.02], panther: [0.08, 0.06, 0.05], bear: [0.6, 0.6, 0.4], spitter: [0.06, 0.05, 0.03], armored: [0.08, 0.06, 0.12], brute: [0.4, 0.5, 0.3], bloater: [0.06, 0.04, 0], boss: [1, 1, 1], grave: [0.04, 0.04, 0.015], screamer: [0.12, 0.1, 0.05] };
 /** шанс, что с монстра выпадут патроны (бронебойные / зажигательные / ракеты / топливо — что пригодится) */
-const AMMO_DROP: Record<Kind, number> = { zombie: 0.04, runner: 0.05, rat: 0.01, hyena: 0.05, panther: 0.1, bear: 0.8, spitter: 0.1, armored: 0.25, brute: 0.6, bloater: 0.1, boss: 1 };
+const AMMO_DROP: Record<Kind, number> = { zombie: 0.04, runner: 0.05, rat: 0.01, hyena: 0.05, panther: 0.1, bear: 0.8, spitter: 0.1, armored: 0.25, brute: 0.6, bloater: 0.1, boss: 1, grave: 0.06, screamer: 0.3 };
 type ItemKind = "grenade" | "medkit" | "armor" | "ap" | "inc" | "ex" | "rocket" | "fuel";
 const ITEM_KINDS: ItemKind[] = ["grenade", "medkit", "armor", "ap", "inc", "rocket", "fuel", "ex"];
 /** сколько даёт находка патронов */
@@ -594,14 +721,14 @@ const ITEM_COL: Record<ItemKind, number> = { grenade: 0x9aff60, medkit: 0xff5050
 interface Item { id: number; kind: ItemKind; x: number; y: number; z: number; vz: number; t: number; life: number; img: Phaser.GameObjects.Image; sh: Phaser.GameObjects.Image }
 interface Nade { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; spin: number; img: Phaser.GameObjects.Image; sh: Phaser.GameObjects.Image }
 /** высота для длины тени, px */
-const HEIGHT: Record<Kind, number> = { zombie: 30, runner: 30, rat: 6, hyena: 14, panther: 16, bear: 36, spitter: 30, armored: 30, brute: 48, bloater: 38, boss: 90 };
+const HEIGHT: Record<Kind, number> = { zombie: 30, runner: 30, rat: 6, hyena: 14, panther: 16, bear: 36, spitter: 30, armored: 30, brute: 48, bloater: 38, boss: 90, grave: 30, screamer: 32 };
 /** отлетевший кусок: летит по дуге (z — высота), подпрыгивает, остаётся лежать и тает */
 interface Gib {
   o: Phaser.GameObjects.Image; sh: Phaser.GameObjects.Ellipse; x: number; y: number; z: number; vx: number; vy: number; vz: number; vr: number;
   life: number; rest: boolean; blood: number | null; casing: boolean; trail: number;
 }
 const MEAT = [0x6a1a14, 0x8a2a20, 0x4a0e0a, 0xa0443a];
-const VOICE: Record<Kind, "groan" | "growl" | "squeak" | "roar"> = { zombie: "groan", runner: "groan", rat: "squeak", hyena: "growl", panther: "growl", bear: "roar", spitter: "groan", armored: "groan", brute: "roar", bloater: "groan", boss: "roar" };
+const VOICE: Record<Kind, "groan" | "growl" | "squeak" | "roar"> = { zombie: "groan", runner: "groan", rat: "squeak", hyena: "growl", panther: "growl", bear: "roar", spitter: "groan", armored: "groan", brute: "roar", bloater: "groan", boss: "roar", grave: "groan", screamer: "growl" };
 interface Ob { x: number; y: number; r: number; img: Phaser.GameObjects.Image; canopy: number; size: number; /** предмет (бочка, ящик…) */ prop?: Prop; /** стоит «вертикально» (тень как у дерева) */ upright?: boolean; /** низкий — пули летят над ним */ low?: boolean; /** тень рисуется отдельно (нарисованные постройки) */ noSh?: boolean }
 type PropKind = "barrel" | "drum" | "crate" | "car" | "fire" | "lamp" | "fence" | "sign" | "tires" | "deco";
 /** предмет на карте. Разрушаемые: бочка (взрывается), ящик (ломается, иногда с находкой) */
@@ -629,7 +756,7 @@ interface Mate { id: string; name: string; label: Phaser.GameObjects.Text; hum: 
 /** мозги бота-напарника (у хозяина или в одиночной игре) */
 interface Bot { idx: number; think: number; tgt?: Enemy; fireT: number; rel: number; clip: number; stuckT: number }
 const BOT_GUN: WeaponDef = { ...WEAPONS.rifle, dmg: 0.8 };
-const KIND_LIST: Kind[] = ["zombie", "runner", "rat", "hyena", "panther", "bear", "spitter", "armored", "brute", "bloater", "boss"];
+const KIND_LIST: Kind[] = ["zombie", "runner", "rat", "hyena", "panther", "bear", "spitter", "armored", "brute", "bloater", "boss", "grave", "screamer"];
 /** летящий кусок плоти (от метателя): дуга, за ним капает кровь */
 interface Spit { x: number; y: number; z: number; vx: number; vy: number; vz: number; drip: number; img: Phaser.GameObjects.Image; sh: Phaser.GameObjects.Image; vis: boolean }
 const JOIN = new URLSearchParams(location.search).get("join");
@@ -728,6 +855,10 @@ class Game extends Phaser.Scene {
       tunnel: ["jersey", "jersey", "cone", "cone", "barrier", "rubble", "trash_bin", "gas_cyl", "sign_post", "tire_stack"],
     }[th];
   }
+  /** кто вот-вот вылезет из земли: где, через сколько, с какого участка; куча земли растёт */
+  graveQ: { k: Kind; x: number; y: number; t: number; t0: number; seg: number; m: Phaser.GameObjects.Image; sh: Phaser.GameObjects.Image; puff: number; vis?: boolean }[] = [];
+  /** гость: выросшие кучи ждут, когда хозяин пришлёт вылезающего врага */
+  visMounds: { x: number; y: number; m: Phaser.GameObjects.Image; sh: Phaser.GameObjects.Image; t: number }[] = []; digT = 18; seenNew = new Set<Kind>();
   seg = 0; deadT = 0; woke: boolean[] = []; campDone: boolean[] = []; strT = 8; gateMsgT = 0; storyEnd = false; benchG?: Phaser.GameObjects.Graphics; holdT = -1; holdSp = 0; holdNet = 0; holdG?: Phaser.GameObjects.Graphics;
   burns: Burn[] = [];
   lookX = 0; lookY = 0; beatT = 0; ambT = 4;
@@ -755,6 +886,7 @@ class Game extends Phaser.Scene {
     SV = makeSliceProps(this);
     makeGround(this);
     makeGroundPatches(this); makeSplats(this);
+    this.graveQ = []; this.visMounds = [];
     this.enemies = []; this.obs = []; this.artSh = []; this.bullets = []; this.gibs = []; this.splats = []; this.spawnQ = []; this.waveT = 1.5; this.px = W / 2; this.py = H / 2;
     makeStack(this, "hero_body", PAL_HERO, "body");
     makeStack(this, "hero_head", PAL_HERO, "head");
@@ -775,6 +907,11 @@ class Game extends Phaser.Scene {
     makeStack(this, "zE_head", PAL_ZOMBIE_E, "head");
     makeStack(this, "zF_body", PAL_ZOMBIE_F, "body");
     makeStack(this, "zF_head", PAL_ZOMBIE_F, "head");
+    makeStack(this, "zG_body", PAL_ZOMBIE_G, "body");
+    makeStack(this, "zG_head", PAL_ZOMBIE_G, "head");
+    makeStack(this, "zGT_body", PAL_ZOMBIE_G, "torso");
+    makeStack(this, "zH_body", PAL_ZOMBIE_H, "body");
+    makeStack(this, "zH_head", PAL_ZOMBIE_H, "head");
     makeBoss(this);
     makeItem(this, "it_ap", ammoVox(0x3a5a6a, 0x80e8ff), 18, 0.7);
     makeItem(this, "it_inc", ammoVox(0x5a3a22, 0xff7a20), 18, 0.7);
@@ -805,6 +942,7 @@ class Game extends Phaser.Scene {
       g.generateTexture("gib_casing", 5, 3);
       g.destroy();
     }
+    makeMoundTex(this);
     this.buildWorld();
     if (S.story) this.storyStart();
     this.bg = this.add.graphics().setDepth(1e6); // пули
@@ -1045,6 +1183,7 @@ class Game extends Phaser.Scene {
     if (CS.ch !== CH) CS = NET.role !== "client" && loadStory()?.cs?.ch === CH ? { ...freshCS(CH), ...loadStory()!.cs } : freshCS(CH);
     if (NET.role === "client") {
       // гость: мир и участок — от хозяина (в «hi»), своя прокачка — из своего сохранения
+      this.graveQ = []; this.visMounds = []; this.seenNew.clear();
       this.seg = 0; this.storyEnd = false; this.strT = 1e9; this.gateMsgT = 0; this.holdT = -1; S.hold = 0;
       this.woke = GROUPS.map(() => true); this.campDone = CAMPS.map(() => false);
       S.owned = STORY_OWNED(); S.weapon = 2; S.grenades = 1; S.stock = { bazooka: 0, flamer: 0 };
@@ -1055,6 +1194,7 @@ class Game extends Phaser.Scene {
     }
     const sv0 = loadStory(), sv = sv0 && sv0.ch - 1 === CH ? sv0 : null;
     const camp = sv ? Math.min(sv.camp, CAMPS.length) : 0;
+    this.graveQ = []; this.visMounds = []; this.digT = rand(14, 20); this.seenNew = new Set(GROUPS.filter((g) => g.seg < camp).flatMap((g) => g.kinds));
     this.seg = camp; this.storyEnd = false; this.strT = 8; this.gateMsgT = 0; this.holdT = -1; S.hold = 0;
     this.woke = GROUPS.map((g) => g.seg < camp);
     this.campDone = CAMPS.map((_, k) => k < camp);
@@ -1074,6 +1214,7 @@ class Game extends Phaser.Scene {
     S.bannerText = camp > 0 ? t("st_seg", { n: camp + 1, m: SEGS }) : chTitle();
     S.bannerN++;
     S.msg = camp > 0 ? t("st_go") : CH === 0 ? t("st_radio") : t(`st_in_${CHAPTERS[CH].theme}` as Key, { name: S.hero || t("player") }); S.msgT = camp > 0 ? 3 : 6;
+    if (camp === 0 && CH > 0) this.time.delayedCall(6500, () => { S.msg = t("st_power", { n: Math.round((chapterPower().hp - 1) * 100) }); S.msgT = 3.5; });
     if (camp === 0 && CH === 0) this.time.delayedCall(6500, () => { if (!S.msgT || S.msg === t("st_radio")) { S.msg = t("st_intro", { name: S.hero || t("player") }); S.msgT = 4; } });
     this.fitBots();
   }
@@ -1204,7 +1345,7 @@ class Game extends Phaser.Scene {
       this.holdSp = Math.max(0.28, 1.9 - u * 1.6) / (1 + 0.45 * (pl - 1));
       const pool: Kind[] = ["zombie", "zombie", "runner"];
       if (u > 0.2) pool.push("runner", "spitter", "hyena");
-      if (u > 0.4) pool.push("armored", "bloater", "panther");
+      if (u > 0.4) pool.push("armored", "bloater", "panther", "screamer");
       if (u > 0.65) pool.push("brute", "armored", "spitter");
       if (u > 0.85) pool.push("brute", "bear");
       const n = 1 + Math.floor(u * 3 + Math.random() * 1.5);
@@ -1242,6 +1383,7 @@ class Game extends Phaser.Scene {
     let n = 0;
     GROUPS.forEach((g, i) => { if (g.seg === k && !this.woke[i]) n += g.kinds.length; });
     for (const e of this.enemies) if (!e.dead && e.seg === k) n++;
+    for (const q of this.graveQ) if (q.seg === k) n++;
     return n;
   }
   /** куда идти: закрытый заслон, следующий лагерь или выход */
@@ -1262,12 +1404,24 @@ class Game extends Phaser.Scene {
     GROUPS.forEach((g, i) => {
       if (this.woke[i] || !all.some((p) => p.y - g.y < 760)) return;
       this.woke[i] = true;
+      // новый враг в этой главе — подсказка, кто это
+      for (const k of g.kinds) if (NEW_AT[k] === CH && k !== "boss" && k !== "zombie" && k !== "rat" && !this.seenNew.has(k)) {
+        this.seenNew.add(k); this.newFoe(k);
+        if (NET.role === "host") send({ t: "nw", k: KIND_LIST.indexOf(k) });
+        break;
+      }
       // чем больше игроков (и ботов), тем больше монстров: +60% группы на каждого сверх одного
       const extra = Math.round(g.kinds.filter((k) => k !== "boss").length * 0.6 * (all.length - 1));
       const kinds = [...g.kinds];
       for (let n = 0; n < extra; n++) kinds.push(Phaser.Utils.Array.GetRandom(g.kinds.filter((k) => k !== "boss")));
       kinds.forEach((k, j) => {
         const a = (j / kinds.length) * TAU, d = 30 + (j % 3) * 26 + Math.floor(j / 12) * 40;
+        if (g.grave) {
+          // из-под земли: кучи вспучиваются по одной, вразброс вокруг места
+          const ga = rand(0, TAU), gd = 40 + Math.sqrt(j) * 46, q = this.collide(g.x + Math.cos(ga) * gd, g.y + Math.sin(ga) * gd * 0.8, 14);
+          this.queueGrave(k, q.x, q.y, 1.1 + j * rand(0.18, 0.34), g.seg);
+          return;
+        }
         const q = this.collide(g.x + Math.cos(a) * d, g.y + Math.sin(a) * d, KINDS[k].r);
         const e = this.addEnemy(k, q.x, q.y, this.eid++);
         e.seg = g.seg;
@@ -1283,6 +1437,22 @@ class Game extends Phaser.Scene {
       if (y < H - 60 && this.enemies.filter((e) => !e.dead).length < 12 + 6 * (all.length - 1)) {
         const q = this.collide(LANE ? rand(LANE[0] + 70, LANE[1] - 70) : rand(220, W - 220), y, 11);
         this.addEnemy(Math.random() < 0.25 ? "runner" : "zombie", q.x, q.y, this.eid++).seg = -1;
+      }
+    }
+    // засада: рядом с кем-то из отряда вспучивается земля (чем дальше глава, тем больше)
+    this.digT -= dt;
+    if (this.digT <= 0) {
+      this.digT = rand(15, 24) / (1 + 0.08 * CH);
+      const hs = humans.length ? humans : all, p = hs[Math.floor(Math.random() * hs.length)];
+      if (p && !(S.hold > 0) && !S.bench && this.enemies.filter((e) => !e.dead).length < 30 + 8 * (all.length - 1)) {
+        const n = 1 + Math.floor(CH / 3) + (Math.random() < 0.4 ? 1 : 0) + (all.length - 1);
+        const base = -Math.PI / 2 + rand(-1.2, 1.2); // чаще впереди, по пути
+        for (let j = 0; j < n; j++) {
+          const a = base + rand(-0.7, 0.7), r = rand(170, 290), q = this.collide(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 14);
+          const [xa, xb] = LANE ? [LANE[0] + 50, LANE[1] - 50] : [140, W - 140];
+          if (q.x < xa || q.x > xb || GATES.some((gy) => Math.abs(gy - q.y) < 60)) continue;
+          this.queueGrave(CH >= NEW_AT.screamer && Math.random() < 0.12 ? "screamer" : "grave", q.x, q.y, 0.6 + j * rand(0.25, 0.45), -1);
+        }
       }
     }
     // заслон открывается, когда участок перед ним зачищен
@@ -2320,6 +2490,8 @@ class Game extends Phaser.Scene {
     if (n >= 4) for (let i = 0; i < n - 3; i++) q.push("panther");
     if (n >= 5) for (let i = 0; i < Math.floor((n - 3) / 2); i++) q.push("bear");
     if (n >= 3) for (let i = 0; i < Math.floor(n / 2); i++) q.push("spitter");
+    if (n >= 2) for (let i = 0; i < n; i++) q.push("grave");
+    if (n >= 5) for (let i = 0; i < Math.floor((n - 3) / 2); i++) q.push("screamer");
     // больше игроков — больше монстров: +60% волны на каждого сверх одного
     const np = this.targets().length, base = q.length;
     for (let i = 0; i < Math.round(base * 0.6 * (np - 1)); i++) q.push(q[i % base]);
@@ -2332,6 +2504,15 @@ class Game extends Phaser.Scene {
 
   spawn(kind: Kind) {
     const K_ = KINDS[kind];
+    // подземник вылезает прямо рядом с кем-то из игроков
+    if (kind === "grave") {
+      const T = this.targets(), p = T[Math.floor(Math.random() * T.length)] ?? { x: this.px, y: this.py };
+      for (let t = 0; t < 12; t++) {
+        const a = rand(0, TAU), r = rand(150, 280), q = this.collide(Phaser.Math.Clamp(p.x + Math.cos(a) * r, 80, W - 80), Phaser.Math.Clamp(p.y + Math.sin(a) * r, 80, H - 80), 14);
+        if (this.house && inHouse(this.house, q.x, q.y, 30)) continue;
+        this.queueGrave("grave", q.x, q.y, rand(0.4, 1), -1); return;
+      }
+    }
     let x = 0, y = 0;
     for (let t = 0; t < 30; t++) {
       // сразу за краем экрана
@@ -2354,19 +2535,126 @@ class Game extends Phaser.Scene {
       e.c = this.add.container(x, y, [sh, e.img]);
     } else {
       const [sk, pal] = kind === "zombie" ? ["zA", PAL_ZOMBIE_A] as const : kind === "spitter" ? ["zC", PAL_ZOMBIE_C] as const
-        : kind === "armored" ? ["zD", PAL_ZOMBIE_D] as const : kind === "brute" ? ["zE", PAL_ZOMBIE_E] as const : kind === "bloater" ? ["zF", PAL_ZOMBIE_F] as const : kind === "boss" ? ["zBoss", PAL_BOSS] as const : ["zB", PAL_ZOMBIE_B] as const;
+        : kind === "armored" ? ["zD", PAL_ZOMBIE_D] as const : kind === "brute" ? ["zE", PAL_ZOMBIE_E] as const : kind === "bloater" ? ["zF", PAL_ZOMBIE_F] as const : kind === "boss" ? ["zBoss", PAL_BOSS] as const
+        : kind === "grave" ? ["zG", PAL_ZOMBIE_G] as const : kind === "screamer" ? ["zH", PAL_ZOMBIE_H] as const : ["zB", PAL_ZOMBIE_B] as const;
       e.hum = new Humanoid(this, x, y, sk, pal, false);
       if (kind === "boss") { e.boss = true; e.plates = true; e.hum.setArmor(true); e.mh = K_.hp; e.hum.bulk = 1.3; e.hum.club = -1; e.hum.detail(2); e.tankFx = this.flames(x, y, 0.75); }
       if (kind === "spitter") e.throwT = rand(1.5, 3);
+      if (kind === "screamer") e.screamT = rand(3, 5);
       if (kind === "armored") { e.arm = ARMOR_PTS; e.hum.setArmor(true); }
       e.c = e.hum.c;
       e.cast = e.hum.cast;
       const sc = KIND_SCALE[kind];
       if (sc) { e.c.setScale(sc); e.hum.castIn.setScale(sc); }
     }
+    // сюжет: чем дальше глава, тем монстры крепче, быстрее и больнее кусают (босс — отдельно)
+    if (S.story && kind !== "boss") { const P = chapterPower(); e.hp *= P.hp; e.sp = P.sp; e.dm = P.dmg; }
     this.enemies.push(e);
     if (kind === "bear") sfx("roar", this.near(x, y) + 0.3);
     return e;
+  }
+
+  /** новый враг в главе: надпись, кто это и чем опасен */
+  newFoe(k: Kind) { S.msg = t(`new_${k}` as Key); S.msgT = 5.5; sfx("wave", 0.5); }
+  earth() { return EARTH[S.story ? CHAPTERS[CH].theme : "farm"] ?? 0xa07850; }
+  /** из земли полезет враг: сначала t секунд вспучивается куча земли */
+  queueGrave(k: Kind, x: number, y: number, t: number, seg: number) {
+    if (this.graveQ.length > 24) return;
+    const col = this.earth();
+    const sh = this.add.image(x, y + 2, "dirt_ring").setTint(col).setAlpha(0).setScale(0.3 * MOUND_K).setDepth(-3.9);
+    const m = this.add.image(x, y, "mound").setOrigin(0.5, 0.62).setTint(col).setScale(0.05 * MOUND_K, 0.02 * MOUND_K).setDepth(y + 2).setVisible(false);
+    this.graveQ.push({ k, x, y, t, t0: t, seg, m, sh, puff: 0, vis: NET.role === "client" });
+    if (NET.role === "host") send({ t: "mnd", x: x | 0, y: y | 0, d: Math.round(t * 100) / 100 });
+  }
+  /** куча растёт и дрожит, сыплются комья; когда выросла — лопается, и из неё лезет враг */
+  graveTick(dt: number) {
+    for (let i = this.visMounds.length - 1; i >= 0; i--) { const v = this.visMounds[i]; v.t -= dt; if (v.t <= 0) { v.m.destroy(); v.sh.destroy(); this.visMounds.splice(i, 1); } }
+    for (let i = this.graveQ.length - 1; i >= 0; i--) {
+      const q = this.graveQ[i];
+      q.t -= dt;
+      const grow = Math.min(1, Math.max(0, 1 - q.t / Math.min(q.t0, 1.1)));
+      if (grow <= 0) continue;
+      if (!q.m.visible) { q.m.setVisible(true); sfx("dig", this.near(q.x, q.y)); }
+      const ez = 1 - (1 - grow) ** 2.4, shake = (1 - grow * 0.3) * 1.6;
+      q.m.setScale((0.12 + 0.88 * ez) * MOUND_K, (0.06 + 0.94 * ez) * (1 + Math.sin(this.time.now / 45) * 0.04) * MOUND_K).setPosition(q.x + rand(-shake, shake), q.y + rand(-shake * 0.5, shake * 0.5));
+      q.sh.setAlpha(0.75 * ez).setScale((0.35 + 0.55 * ez) * MOUND_K);
+      // с боков кучи осыпаются комья и пыль
+      q.puff -= dt;
+      if (q.puff <= 0 && settings.quality !== "low") {
+        q.puff = rand(0.05, 0.12);
+        const a = rand(0, TAU), r = (10 + 30 * ez) * MOUND_K * 1.4;
+        this.gib("clod", Phaser.Display.Color.ValueToColor(this.earth()).darken(rand(0, 30)).color, q.x + Math.cos(a) * r * 0.5, q.y + Math.sin(a) * r * 0.3, 4 + ez * 14, a, rand(20, 60), rand(30, 90), { scale: rand(0.4, 0.9), life: rand(1.5, 3) });
+        if (Math.random() < 0.5) this.dust(q.x + Math.cos(a) * r, q.y + Math.sin(a) * r * 0.6);
+      }
+      if (q.t > 0) continue;
+      this.graveQ.splice(i, 1);
+      if (q.vis) { this.visMounds.push({ x: q.x, y: q.y, m: q.m, sh: q.sh, t: 2 }); continue; }
+      const e = this.addEnemy(q.k, q.x, q.y, this.eid++);
+      e.seg = q.seg;
+      const T = this.targets();
+      if (T.length) { let b = T[0]; for (const p of T) if (Math.hypot(p.x - q.x, p.y - q.y) < Math.hypot(b.x - q.x, b.y - q.y)) b = p; e.a = Math.atan2(b.y - q.y, b.x - q.x); }
+      this.startRise(e, q.m, q.sh);
+    }
+  }
+  /** куча лопнула: комья во все стороны, облако пыли, яма; враг поднимается из неё */
+  startRise(e: Enemy, m?: Phaser.GameObjects.Image, sh?: Phaser.GameObjects.Image) {
+    e.rise = RISE;
+    if (!m) { const v = this.visMounds.findIndex((q) => Math.hypot(q.x - e.x, q.y - e.y) < 30); if (v >= 0) { ({ m, sh } = this.visMounds[v]); this.visMounds.splice(v, 1); } }
+    const col = this.earth(), C_ = Phaser.Display.Color.ValueToColor(col);
+    m ??= this.add.image(e.x, e.y, "mound").setOrigin(0.5, 0.62).setTint(col).setDepth(e.y + 2);
+    m.setTexture("mound_hole").setPosition(e.x, e.y).setScale(MOUND_K).setDepth(e.y - 1);
+    const rim = this.add.image(e.x, e.y, "mound_rim").setOrigin(0.5, 0.62).setTint(col).setScale(MOUND_K).setDepth(e.y + 6);
+    sh ??= this.add.image(e.x, e.y + 2, "dirt_ring").setTint(col).setDepth(-3.9);
+    sh.setAlpha(0.9).setScale(0.9 * MOUND_K);
+    // кратер оседает и расползается (вылезший уже стоит на краю), яма с разбросанной землёй остаётся надолго
+    this.tweens.add({ targets: [m, rim], scaleX: 1.25 * MOUND_K, scaleY: 0.4 * MOUND_K, alpha: 0, delay: RISE * 650, duration: RISE * 800, ease: "Quad.easeIn", onComplete: () => { m!.destroy(); rim.destroy(); } });
+    this.tweens.add({ targets: sh, scale: 1.15 * MOUND_K, duration: 300, ease: "Back.easeOut" });
+    this.tweens.add({ targets: sh, alpha: 0, delay: 22000, duration: 4000, onComplete: () => sh!.destroy() });
+    const n = settings.quality === "low" ? 6 : settings.quality === "med" ? 12 : 18;
+    for (let i = 0; i < n; i++) this.gib("clod", C_.clone().darken(rand(0, 35)).color, e.x + rand(-8, 8), e.y + rand(-4, 4), rand(8, 18), rand(0, TAU), rand(50, 170), rand(120, 280), { scale: rand(0.4, 1), life: rand(3, 6) });
+    if (settings.quality !== "low") for (let i = 0; i < 9; i++) {
+      const d = this.add.image(e.x + rand(-8, 8), e.y + rand(-5, 5), "puff").setTint(C_.clone().lighten(15).color).setAlpha(0.55).setScale(rand(0.3, 0.5)).setDepth(e.y + 7);
+      const a = rand(0, TAU);
+      this.tweens.add({ targets: d, x: d.x + Math.cos(a) * rand(14, 30), y: d.y + Math.sin(a) * rand(8, 16) - rand(8, 18), scale: rand(1.1, 1.7), alpha: 0, duration: rand(700, 1200), ease: "Quad.easeOut", onComplete: () => d.destroy() });
+    }
+    sfx("burst", this.near(e.x, e.y) + 0.1);
+    if (this.near(e.x, e.y) > 0.6) this.cameras.main.shake(110, 0.0025);
+    this.riseVis(e, 0);
+  }
+  /** поднимается из ямы: растёт снизу вверх, руки тянутся вперёд, с него сыплется земля */
+  riseVis(e: Enemy, dt: number) {
+    e.rise = Math.max(0, (e.rise ?? 0) - dt);
+    const p = 1 - e.rise / RISE, ez = 1 - (1 - p) ** 2.6, base = KIND_SCALE[e.kind] ?? 1;
+    const sc = base * (0.25 + 0.75 * ez);
+    e.c.setPosition(e.x, e.y + (1 - ez) * 9).setDepth(p < 0.7 ? e.y + 1 : e.y + 8).setScale(sc).setAlpha(Math.min(1, 0.2 + p * 2.2));
+    if (e.hum) { e.hum.castIn.setScale(sc); e.hum.recoil = 1 - ez; e.hum.pose(e.a, e.a, e.ph + p * 3, 1, false, Math.sin(this.time.now / 90) * (1 - p)); }
+    if (dt > 0 && Math.random() < dt * 10 && settings.quality !== "low")
+      this.gib("clod", Phaser.Display.Color.ValueToColor(this.earth()).darken(rand(10, 30)).color, e.x + rand(-7, 7), e.y + rand(-3, 3), 10 + 26 * ez, rand(0, TAU), rand(10, 40), rand(10, 60), { scale: rand(0.35, 0.7), life: rand(1.5, 3) });
+    if (e.rise <= 0) { e.c.setScale(base).setAlpha(1); if (e.hum) { e.hum.castIn.setScale(base); e.hum.recoil = 0; } }
+  }
+  /** крикун вопит: розовые волны, все монстры рядом звереют, вокруг цели лезут новые из-под земли */
+  scream(e: Enemy, tg: { x: number; y: number }) {
+    this.screamFx(e.x, e.y);
+    if (NET.role === "host") send({ t: "scr", x: e.x | 0, y: e.y | 0 });
+    for (const o of this.enemies) if (!o.dead && o !== e && Math.hypot(o.x - e.x, o.y - e.y) < 420) o.fz = 4.5;
+    if (this.enemies.filter((o) => !o.dead).length > 55) return;
+    const n = 1 + (Math.random() < 0.5 ? 1 : 0) + (S.story && CH >= 6 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU), r = rand(110, 200), q = this.collide(tg.x + Math.cos(a) * r, tg.y + Math.sin(a) * r, 12);
+      if (!S.story && this.house && inHouse(this.house, q.x, q.y, 20)) continue;
+      this.queueGrave("grave", q.x, q.y, 0.9 + i * 0.35, -1);
+    }
+  }
+  screamFx(x: number, y: number) {
+    for (let k = 0; k < 3; k++) {
+      // кольцо растёт радиусом (не масштабом — линия остаётся тонкой и яркой)
+      const ring = this.add.circle(x, y - 22, 10).setStrokeStyle(4 - k, 0xff50d0, 0.95).setDepth(y + 60).setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.addCounter({ from: 0, to: 1, delay: k * 150, duration: 800, ease: "Cubic.easeOut", onUpdate: (tw) => { const v = tw.getValue() ?? 0; ring.setRadius(10 + v * (300 - k * 50)).setStrokeStyle(4 - k + (1 - v) * 3, 0xff50d0, 0.95 * (1 - v)); }, onComplete: () => ring.destroy() });
+    }
+    sfx("scream", this.near(x, y) + 0.2);
+    if (this.near(x, y) > 0.5) this.cameras.main.shake(160, 0.004);
+    const e = this.enemies.find((o) => !o.dead && o.kind === "screamer" && Math.hypot(o.x - x, o.y - y) < 30);
+    if (e?.hum) e.hum.recoil = 1;
   }
 
   togglePause() {
@@ -3415,8 +3703,8 @@ class Game extends Phaser.Scene {
 
     // ── враги ──
     if (this.waitHost) { /* ждём хозяина (см. начало update) */ }
-    else if (NET.role === "client") { this.clientEnemies(dt); if (S.story) this.storyBench(); }
-    else this.hostEnemies(dt, cam);
+    else if (NET.role === "client") { this.clientEnemies(dt); if (S.story) this.storyBench(); this.graveTick(dt); }
+    else { this.graveTick(dt); this.hostEnemies(dt, cam); }
     this.enemies = this.enemies.filter((e) => !e.dead);
 
     // ── крыша дома: прозрачная, пока ты внутри ──
@@ -3500,6 +3788,9 @@ class Game extends Phaser.Scene {
     const T = this.targets();
     for (const e of live) {
       const K_ = KINDS[e.kind];
+      // вылезает из земли — пока не вылез, не ходит и не кусает
+      if ((e.rise ?? 0) > 0) { this.riseVis(e, dt); continue; }
+      e.fz = Math.max(0, (e.fz ?? 0) - dt);
       // цель — ближайший живой игрок (если все выбыли — бредут к своему месту)
       let tg = T[0] ?? { x: this.px, y: this.py }, best = Infinity;
       for (const p of T) { const q = (p.x - e.x) ** 2 + (p.y - e.y) ** 2; if (q < best) { best = q; tg = p; } }
@@ -3534,8 +3825,8 @@ class Game extends Phaser.Scene {
       e.hx += (ux - e.hx) * turn; e.hy += (uy - e.hy) * turn;
       const hl = Math.hypot(e.hx, e.hy) || 1;
       // ползущий — медленно; метатель на дистанции броска почти стоит
-      const throwing = e.kind === "spitter" && d < 300 && d > 110 && direct;
-      const spd = K_.speed * (e.hum?.crawl ? 0.4 : 1) * (throwing ? 0.15 : 1);
+      const throwing = (e.kind === "spitter" && d < 300 && d > 110 || e.kind === "screamer" && d < 330 && d > 170) && direct;
+      const spd = K_.speed * (e.sp ?? 1) * (e.fz > 0 ? 1.45 : 1) * (e.hum?.crawl ? 0.4 : 1) * (throwing ? 0.15 : 1);
       let vx = (e.hx / hl) * spd, vy = (e.hy / hl) * spd;
       // не слипаться друг с другом
       for (const o of live) {
@@ -3578,6 +3869,12 @@ class Game extends Phaser.Scene {
         }
       }
       if (e.kind === "boss") this.bossTick(e, dt, moved, T.length ? tg : null);
+      // крикун: вопит — все рядом звереют, из земли вокруг цели лезут новые
+      if (e.kind === "screamer" && T.length && NET.role !== "client") {
+        e.screamT = (e.screamT ?? 4) - dt;
+        if (e.hum) e.hum.recoil = Math.max(0, e.hum.recoil - dt * 2);
+        if (e.screamT <= 0 && d < 520) { e.screamT = rand(6.5, 9); this.scream(e, tg); }
+      }
       e.a = Phaser.Math.Angle.RotateTo(e.a, Math.atan2(dy, dx), 8 * dt);
       e.c.setPosition(e.x, e.y).setDepth(e.y);
       e.hitT -= dt;
@@ -3603,11 +3900,12 @@ class Game extends Phaser.Scene {
       e.cool -= dt;
       if (T.length && d < K_.r + 13 && e.cool <= 0) {
         e.cool = 0.8;
-        if (tg.mate) this.hurtMate(tg.mate, K_.dmg);
+        const bite = Math.round(K_.dmg * (e.dm ?? 1));
+        if (tg.mate) this.hurtMate(tg.mate, bite);
         else if (this.invul <= 0) {
           const p2 = this.collide(this.px + (dx / d) * 14, this.py + (dy / d) * 14, 10);
           this.px = p2.x; this.py = p2.y;
-          this.hurtPlayer(K_.dmg);
+          this.hurtPlayer(bite);
         }
       }
     }
@@ -3860,6 +4158,9 @@ class Game extends Phaser.Scene {
       case "spit": { this.spawnSpit(m.x, m.y, m.z, m.vx, m.vy, m.vz, true); const e = this.enemies.find((q) => q.id === m.id); if (e?.hum) e.hum.recoil = 0.25; sfx("splat", this.near(m.x, m.y) * 0.8); break; }
       case "hurt": this.hurtPlayer(m.dmg, true); break;
       case "gate": if (S.story) this.openGate(m.k | 0, true); break;
+      case "nw": this.newFoe(KIND_LIST[+m.k] ?? "zombie"); break;
+      case "mnd": this.queueGrave("grave", +m.x, +m.y, +m.d || 1, -1); break;
+      case "scr": this.screamFx(+m.x, +m.y); break;
       case "hold": if (S.story) { S.hold = +m.v || 0; S.holdMax = +m.m || 0; const hd = CHAPTERS[CH].hold; if (hd && S.hold > 0) this.drawHoldPanel(this.gates[hd.gate]?.y ?? 0); else this.holdG?.clear(); } break;
       case "camp": if (S.story && CAMPS[m.i | 0]) this.campReached(m.i | 0); break;
       case "stend": if (S.story) this.storyDone(); break;
@@ -3897,7 +4198,7 @@ class Game extends Phaser.Scene {
       const r2 = (v: number) => Math.round(v * 100) / 100;
       const P: unknown[] = [["host", this.px | 0, this.py | 0, r2(this.aimA), r2(this.moveA), r2(this.moving), r2(this.ph), this.muzzleT > 0 ? 1 : 0, Math.ceil(S.hp), this.dead ? 1 : 0, S.myName, S.weapon, Math.ceil(S.armor)]];
       for (const mt of this.mates.values()) P.push([mt.id, mt.x | 0, mt.y | 0, r2(mt.aimA), r2(mt.moveA), r2(mt.moving), r2(mt.ph), mt.muzzle > 0 ? 1 : 0, Math.ceil(mt.hp), mt.dead ? 1 : 0, mt.name, mt.w, Math.ceil(mt.armor)]);
-      const E = this.enemies.filter((e) => !e.dead).map((e) => [e.id, KIND_LIST.indexOf(e.kind), e.x | 0, e.y | 0, r2(e.a), r2(e.ph), e.hitT > 0 ? 1 : 0, (e.hum ? (e.hum.armsOn[0] ? 1 : 0) | (e.hum.armsOn[1] ? 2 : 0) | (e.hum.crawl ? 4 : 0) : 3) | ((e.arm ?? 0) > 0 ? 8 : 0) | ((e.burn ?? 0) > 0 ? 16 : 0)]);
+      const E = this.enemies.filter((e) => !e.dead).map((e) => [e.id, KIND_LIST.indexOf(e.kind), e.x | 0, e.y | 0, r2(e.a), r2(e.ph), e.hitT > 0 ? 1 : 0, (e.hum ? (e.hum.armsOn[0] ? 1 : 0) | (e.hum.armsOn[1] ? 2 : 0) | (e.hum.crawl ? 4 : 0) : 3) | ((e.arm ?? 0) > 0 ? 8 : 0) | ((e.burn ?? 0) > 0 ? 16 : 0) | ((e.rise ?? 0) > 0 ? 32 : 0)]);
       const I = this.items.map((it) => [it.id, ITEM_KINDS.indexOf(it.kind), it.x | 0, it.y | 0]);
       const N = this.nades.map((n) => [n.x | 0, n.y | 0, n.z | 0, r2(n.spin), n.t < 0.7 && Math.sin(n.t * 40) > 0 ? 1 : 0]);
       send({ t: "snap", P, E, I, N, pd: this.props.filter((p) => p.dead).map((p) => p.id), w: S.wave, k: S.kills, s: S.score, lt: Math.round(this.light.t * 1e4) / 1e4, o: S.over ? 1 : 0 });
@@ -3955,7 +4256,7 @@ class Game extends Phaser.Scene {
       const [id, k, x, y, a, ph, hit, arms] = q;
       here.add(id);
       let e = byId.get(id);
-      if (!e) { e = this.addEnemy(KIND_LIST[k], x, y, id); e.a = a; }
+      if (!e) { e = this.addEnemy(KIND_LIST[k], x, y, id); e.a = a; if (arms & 32) this.startRise(e); }
       if (e.dead) continue;
       e.fx = e.x; e.fy = e.y; e.iu = 0;
       e.tx = x; e.ty = y; e.a = a; e.ph = ph;
@@ -3988,6 +4289,7 @@ class Game extends Phaser.Scene {
     for (const e of this.enemies) {
       if (e.dead) continue;
       // ровное движение между двумя последними точками хозяина (без рывков)
+      if ((e.rise ?? 0) > 0) { e.x = e.tx; e.y = e.ty; this.riseVis(e, dt); continue; }
       e.iu = (e.iu ?? 1) + dt / this.snapGap;
       const u = Math.min(1, e.iu), fx = e.fx ?? e.tx, fy = e.fy ?? e.ty;
       e.x = fx + (e.tx - fx) * u; e.y = fy + (e.ty - fy) * u;
