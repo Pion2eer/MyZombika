@@ -778,7 +778,7 @@ interface Burn { x: number; y: number; t: number; fire: Phaser.GameObjects.Parti
 const TREE_BASE: Record<string, number> = { tree_1: 0.87, tree_2: 0.845, tree_3: 0.8, tree_5: 0.84, tree_6: 0.825, pine_1: 0.91, pine_2: 0.88, dead_tree_1: 0.93, dead_tree_2: 0.91 };
 /** вид снаряда: ракета, огонь, бронебойная, зажигательная (без — обычная пуля) */
 type Shell = "rocket" | "flame" | "ap" | "fire" | "ex";
-interface Bullet { x: number; y: number; dx: number; dy: number; life: number; d: number; bounces: number; dmg: number; kb: number; /** пробивает ещё стольких врагов */ pierce?: number; last?: Enemy; /** длина трассера */ tr: number; /** только для вида (у гостя): не ранит */ vis?: boolean;
+interface Bullet { /** вид от дула 3D-героя: с какого пути начинается и сдвиг картинки, который тает за 90 px */ mz?: { d0: number; ox: number; oy: number }; x: number; y: number; dx: number; dy: number; life: number; d: number; bounces: number; dmg: number; kb: number; /** пробивает ещё стольких врагов */ pierce?: number; last?: Enemy; /** длина трассера */ tr: number; /** только для вида (у гостя): не ранит */ vis?: boolean;
   kind?: Shell; /** скорость, px/с */ v?: number; /** моя пуля (для итогов главы) */ own?: boolean }
 /** пули одного выстрела (дробь — веером); ak — спецпатроны (1 бронебойные, 2 зажигательные) */
 function shotBullets(w: WeaponDef, x: number, y: number, as: number[], vis: boolean, ak = 0): Bullet[] {
@@ -3584,6 +3584,11 @@ class Game extends Phaser.Scene {
           const bx = Math.round(this.px + ca * 6), by = Math.round(this.py + sa * 6);
           const mine = shotBullets(W_, bx, by, as, NET.role === "client", ak);
           for (const b of mine) b.own = true;
+          const mo = this.player.h3?.muzzleOff();
+          if (mo) {
+            const mx = this.px + mo.x - bx, my = this.py + mo.y - (by + gunZ), d0 = Math.max(0, mx * ca + my * sa);
+            for (const b of mine) b.mz = { d0, ox: mx - b.dx * d0, oy: my - b.dy * d0 };
+          }
           if (W_.shell !== "flame") CS.shots += mine.length;
           this.bullets.push(...mine);
           // гость: пуля у него только для вида, попадания считает хозяин
@@ -3723,17 +3728,20 @@ class Game extends Phaser.Scene {
       if (hit) { b.life = 0; if (b.kind === "rocket" && !b.vis) this.explode(b.x - b.dx * 6, b.y - b.dy * 6, 1.1 * Math.min(1.6, b.dmg)); continue; }
       b.x += b.dx * step; b.y += b.dy * step; b.life -= dt; b.d += step;
       if (b.life <= 0 && b.kind === "rocket" && !b.vis) this.explode(b.x, b.y, 1.1 * Math.min(1.6, b.dmg));
+      // от дула 3D-героя пуля рисуется со сдвигом, который тает: вылетает из ствола и сходится с настоящим путём
+      const mf = b.mz ? Math.max(0, 1 - (b.d - b.mz.d0) / 90) : 0, X = b.x + (b.mz ? b.mz.ox * mf : 0), Y = b.y + (b.mz ? b.mz.oy * mf : 0);
+      const TR = b.mz ? Math.min(b.tr, b.d - b.mz.d0) : b.tr;
       if (b.kind === "flame") {
         // язык пламени: растёт и тускнеет к концу
         const u = Math.min(1, b.d / 220), r = 4 + u * 11;
-        this.bg.fillStyle(0xff5a10, 0.35 * (1 - u * 0.6)).fillCircle(b.x, b.y + gunZ, r * 1.4);
-        this.bg.fillStyle(u < 0.4 ? 0xffe080 : 0xffa030, 0.7 * (1 - u * 0.7)).fillCircle(b.x, b.y + gunZ, r);
+        this.bg.fillStyle(0xff5a10, 0.35 * (1 - u * 0.6)).fillCircle(X, Y + gunZ, r * 1.4);
+        this.bg.fillStyle(u < 0.4 ? 0xffe080 : 0xffa030, 0.7 * (1 - u * 0.7)).fillCircle(X, Y + gunZ, r);
       } else if (b.kind === "rocket") {
-        this.bg.lineStyle(5, 0x2a2e1a, 1).lineBetween(b.x - b.dx * 12, b.y - b.dy * 12 + gunZ, b.x, b.y + gunZ);
-        this.bg.lineStyle(3, 0x6a7a3a, 1).lineBetween(b.x - b.dx * 11, b.y - b.dy * 11 + gunZ, b.x - b.dx * 2, b.y - b.dy * 2 + gunZ);
-        this.bg.fillStyle(0xffa030, 0.9).fillCircle(b.x - b.dx * 15, b.y - b.dy * 15 + gunZ, 4 + Math.random() * 2).fillStyle(0xfff0a0, 1).fillCircle(b.x - b.dx * 14, b.y - b.dy * 14 + gunZ, 2);
-        if (Math.random() < 0.6) { this.blood.setParticleTint(0xb8b0a0); this.blood.explode(1, b.x - b.dx * 18, b.y - b.dy * 18 + gunZ); }
-      } else if (b.d > 36) this.bg.lineStyle(b.tr < 16 ? 1.8 : 2.2, b.kind === "ap" ? 0x9ae8ff : b.kind === "fire" ? 0xff7030 : b.kind === "ex" ? 0xffc020 : 0xffe080, b.kind === "ex" ? 1 : 0.95).lineBetween(b.x - b.dx * b.tr, b.y - b.dy * b.tr + gunZ, b.x, b.y + gunZ);
+        this.bg.lineStyle(5, 0x2a2e1a, 1).lineBetween(X - b.dx * 12, Y - b.dy * 12 + gunZ, X, Y + gunZ);
+        this.bg.lineStyle(3, 0x6a7a3a, 1).lineBetween(X - b.dx * 11, Y - b.dy * 11 + gunZ, X - b.dx * 2, Y - b.dy * 2 + gunZ);
+        this.bg.fillStyle(0xffa030, 0.9).fillCircle(X - b.dx * 15, Y - b.dy * 15 + gunZ, 4 + Math.random() * 2).fillStyle(0xfff0a0, 1).fillCircle(X - b.dx * 14, Y - b.dy * 14 + gunZ, 2);
+        if (Math.random() < 0.6) { this.blood.setParticleTint(0xb8b0a0); this.blood.explode(1, X - b.dx * 18, Y - b.dy * 18 + gunZ); }
+      } else if (b.d > (b.mz ? b.mz.d0 + 3 : 36)) this.bg.lineStyle(b.tr < 16 ? 1.8 : 2.2, b.kind === "ap" ? 0x9ae8ff : b.kind === "fire" ? 0xff7030 : b.kind === "ex" ? 0xffc020 : 0xffe080, b.kind === "ex" ? 1 : 0.95).lineBetween(X - b.dx * TR, Y - b.dy * TR + gunZ, X, Y + gunZ);
     }
     this.bullets = this.bullets.filter((b) => b.life > 0);
 
@@ -3800,11 +3808,14 @@ class Game extends Phaser.Scene {
     } else if (W_.id === "grenade") L = 0;
     let lc = ca, ls = sa;
     // лазер идёт строго по стволу: наготове — вниз, при стрельбе ствол сам доворачивает на прицел
-    if (mo && L > 0 && mo.k > 1e-3) { lc = mo.dx; ls = mo.dy; }
+    let dot = false;
+    if (mo && L > 0 && mo.k > 1e-3) { lc = mo.dx; ls = mo.dy; if (mo.reach < L) { L = mo.reach; dot = true; } }
     if (settings.aim) for (let t = 0; t < L; t += 14) {
       const t2 = Math.min(L, t + 7);
       g.lineStyle(1.6, 0xff4030, 0.55 * (1 - t / (L + 60))).lineBetween(sx + lc * t, sy + ls * t, sx + lc * t2, sy + ls * t2);
     }
+    // луч упёрся в землю — красная точка
+    if (settings.aim && dot) g.fillStyle(0xff4030, 0.35).fillCircle(sx + lc * L, sy + ls * L, 3.2).fillStyle(0xff6050, 0.9).fillCircle(sx + lc * L, sy + ls * L, 1.4);
     if (!S.touch) {
       const w = cam.getWorldPoint(this.mouse.x, this.mouse.y);
       g.lineStyle(2, 0xffffff, 0.9).strokeCircle(w.x, w.y, 7);

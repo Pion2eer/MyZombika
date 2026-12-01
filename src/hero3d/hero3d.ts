@@ -319,12 +319,14 @@ export class Hero3D {
   }
 
   /** где сейчас дуло на экране, px относительно ступней (x вправо, y вниз; высота уже поднята проекцией) */
-  muzzleOff(): { x: number; y: number; dx: number; dy: number; k: number } | null {
+  muzzleOff(): { x: number; y: number; dx: number; dy: number; k: number; reach: number } | null {
     const G = this.gun; if (!this.ready || !G) return null;
     const p = G.kick.localToWorld(G.muzzle.clone()), q = G.kick.localToWorld(G.muzzle.clone().add(new THREE.Vector3(0, 0, 1)));
     const x = p.x * PX_PER_M, y = (p.z - .8 * p.y) * PX_PER_M, dx = q.x * PX_PER_M - x, dy = (q.z - .8 * q.y) * PX_PER_M - y, d = Math.hypot(dx, dy);
     // dx, dy — куда смотрит ствол на экране (единичный; ствол прямо на зрителя даёт короткую проекцию — тогда d мало)
-    return { x, y, dx: d > 1e-3 ? dx / d : 0, dy: d > 1e-3 ? dy / d : 0, k: d };
+    // где луч ствола упрётся в землю (px по экрану вдоль dx, dy); ствол не вниз — бесконечно
+    const down = p.y - q.y, reach = down > 1e-3 ? (p.y / down) * d : Infinity;
+    return { x, y, dx: d > 1e-3 ? dx / d : 0, dy: d > 1e-3 ? dy / d : 0, k: d, reach };
   }
   /**
    * Кадр героя. a — куда целится (угол игры: 0 — вправо, π/2 — вниз), ma — куда идёт, moving 0..1,
