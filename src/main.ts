@@ -3780,7 +3780,9 @@ class Game extends Phaser.Scene {
     const g = this.aimG.clear();
     if (this.dead) return;
     const ca = Math.cos(this.aimA), sa = Math.sin(this.aimA);
-    const sx = this.px + ca * 30, sy = this.py + sa * 30 + gunZ;
+    let sx = this.px + ca * 30, sy = this.py + sa * 30 + gunZ;
+    const mo = this.player.h3?.muzzleOff();
+    if (mo) { sx = this.px + mo.x; sy = this.py + mo.y; }
     let L = Math.max(40, (S.touch ? 260 : aimDist) - 30);
     if (this.charge && (S.over || S.paused || S.inv)) this.charge = null;
     if (this.charge) {
@@ -3796,9 +3798,12 @@ class Game extends Phaser.Scene {
       g.lineStyle(3, col, 0.9).beginPath().arc(this.px, this.py - 34, 9, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2).strokePath();
       L = 0;
     } else if (W_.id === "grenade") L = 0;
+    // у 3D-героя линия идёт от его дула к той же точке, куда смотрит прицел
+    let lc = ca, ls = sa;
+    if (mo && L > 0) { const ex = this.px + ca * (30 + L), ey = this.py + sa * (30 + L) + gunZ, d = Math.hypot(ex - sx, ey - sy) || 1; lc = (ex - sx) / d; ls = (ey - sy) / d; L = d; }
     if (settings.aim) for (let t = 0; t < L; t += 14) {
       const t2 = Math.min(L, t + 7);
-      g.lineStyle(1.6, 0xff4030, 0.55 * (1 - t / (L + 60))).lineBetween(sx + ca * t, sy + sa * t, sx + ca * t2, sy + sa * t2);
+      g.lineStyle(1.6, 0xff4030, 0.55 * (1 - t / (L + 60))).lineBetween(sx + lc * t, sy + ls * t, sx + lc * t2, sy + ls * t2);
     }
     if (!S.touch) {
       const w = cam.getWorldPoint(this.mouse.x, this.mouse.y);

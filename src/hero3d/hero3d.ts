@@ -9,7 +9,7 @@ import { clone as skClone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import glbUrl from "./vanguard.glb?url";
 
 /** px мира на метр (рост 1.8 м ≈ 47 px высоты) */
-export const PX_PER_M = 30;
+export const PX_PER_M = 36;
 /** окно холста в px мира и где в нём ступни героя */
 const BOX = 120, FOOT_X = 60, FOOT_Y = 80;
 /** во сколько раз холст детальнее мира (камера игры приближает до ×2.3) */
@@ -318,6 +318,12 @@ export class Hero3D {
     else this.leftT.copy(kb.localToWorld(G.grip.clone()));
   }
 
+  /** где сейчас дуло на экране, px относительно ступней (x вправо, y вниз; высота уже поднята проекцией) */
+  muzzleOff(): { x: number; y: number } | null {
+    const G = this.gun; if (!this.ready || !G) return null;
+    const p = G.kick.localToWorld(G.muzzle.clone());
+    return { x: p.x * PX_PER_M, y: (p.z - .8 * p.y) * PX_PER_M };
+  }
   /**
    * Кадр героя. a — куда целится (угол игры: 0 — вправо, π/2 — вниз), ma — куда идёт, moving 0..1,
    * muzzle — идёт выстрел, weapon — что в руках; x, y — где герой в мире (для скорости шага).
