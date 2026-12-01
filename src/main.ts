@@ -778,7 +778,7 @@ interface Burn { x: number; y: number; t: number; fire: Phaser.GameObjects.Parti
 const TREE_BASE: Record<string, number> = { tree_1: 0.87, tree_2: 0.845, tree_3: 0.8, tree_5: 0.84, tree_6: 0.825, pine_1: 0.91, pine_2: 0.88, dead_tree_1: 0.93, dead_tree_2: 0.91 };
 /** вид снаряда: ракета, огонь, бронебойная, зажигательная (без — обычная пуля) */
 type Shell = "rocket" | "flame" | "ap" | "fire" | "ex";
-interface Bullet { /** вид от дула 3D-героя: с какого пути начинается и сдвиг картинки, который тает за 90 px */ mz?: { d0: number; ox: number; oy: number }; x: number; y: number; dx: number; dy: number; life: number; d: number; bounces: number; dmg: number; kb: number; /** пробивает ещё стольких врагов */ pierce?: number; last?: Enemy; /** длина трассера */ tr: number; /** только для вида (у гостя): не ранит */ vis?: boolean;
+interface Bullet { /** вид от дула 3D-героя: с какого пути начинается и сдвиг картинки до дула */ mz?: { d0: number; ox: number; oy: number }; x: number; y: number; dx: number; dy: number; life: number; d: number; bounces: number; dmg: number; kb: number; /** пробивает ещё стольких врагов */ pierce?: number; last?: Enemy; /** длина трассера */ tr: number; /** только для вида (у гостя): не ранит */ vis?: boolean;
   kind?: Shell; /** скорость, px/с */ v?: number; /** моя пуля (для итогов главы) */ own?: boolean }
 /** пули одного выстрела (дробь — веером); ak — спецпатроны (1 бронебойные, 2 зажигательные) */
 function shotBullets(w: WeaponDef, x: number, y: number, as: number[], vis: boolean, ak = 0): Bullet[] {
@@ -3728,8 +3728,8 @@ class Game extends Phaser.Scene {
       if (hit) { b.life = 0; if (b.kind === "rocket" && !b.vis) this.explode(b.x - b.dx * 6, b.y - b.dy * 6, 1.1 * Math.min(1.6, b.dmg)); continue; }
       b.x += b.dx * step; b.y += b.dy * step; b.life -= dt; b.d += step;
       if (b.life <= 0 && b.kind === "rocket" && !b.vis) this.explode(b.x, b.y, 1.1 * Math.min(1.6, b.dmg));
-      // от дула 3D-героя пуля рисуется со сдвигом, который тает: вылетает из ствола и сходится с настоящим путём
-      const mf = b.mz ? Math.max(0, 1 - (b.d - b.mz.d0) / 90) : 0, X = b.x + (b.mz ? b.mz.ox * mf : 0), Y = b.y + (b.mz ? b.mz.oy * mf : 0);
+      // у 3D-героя пуля рисуется со сдвигом до его дула на всём пути: летит по лучу ствола (на высоте груди врагов)
+      const X = b.x + (b.mz ? b.mz.ox : 0), Y = b.y + (b.mz ? b.mz.oy : 0);
       const TR = b.mz ? Math.min(b.tr, b.d - b.mz.d0) : b.tr;
       if (b.kind === "flame") {
         // язык пламени: растёт и тускнеет к концу
