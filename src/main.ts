@@ -401,10 +401,15 @@ class Humanoid {
     this.c.add(this.h3img);
     const sImg = scene.make.image({ key }, false).setOrigin(h.footX, 1 - h.footY).setScale(h.scale).setFlipY(true).setTintFill(0x000000);
     this.castIn.add(sImg);
-    for (const o of [this.body, this.head, this.sBody, this.sHead, this.sArms, ...this.feet]) o.setVisible(false);
+    // пока модель грузится (или если не загрузилась) — виден старый герой
+    this.h3img.setVisible(false); sImg.setVisible(false);
+    let shown = false;
     // серый оттенок у павшего, белая вспышка — как у тела
     scene.events.on("postupdate", () => {
-      if (!this.h3img) return;
+      if (!this.h3img || !this.h3) return;
+      if (this.h3.failed) { if (shown) for (const o of [this.body, this.head, this.sBody, this.sHead, this.sArms, ...this.feet]) o.setVisible(true); this.h3img.destroy(); sImg.destroy(); this.h3img = null; this.h3 = null; return; }
+      if (!this.h3.ready) return;
+      if (!shown) { shown = true; this.h3img.setVisible(true); sImg.setVisible(true); for (const o of [this.body, this.head, this.sBody, this.sHead, this.sArms, ...this.feet]) o.setVisible(false); }
       const b = this.body;
       if (b.isTinted) { if (b.tintFill) this.h3img.setTintFill(b.tintTopLeft); else this.h3img.setTint(b.tintTopLeft); } else this.h3img.clearTint();
     });
@@ -416,7 +421,7 @@ class Humanoid {
   }
   /** a — куда смотрит тело/голова, ma — куда идёт, ph — фаза шага, moving — идёт ли; muzzle — вспышка. */
   pose(a: number, ma: number, ph: number, moving: number, muzzle = false, sway = 0) {
-    if (this.h3) {
+    if (this.h3?.ready) {
       this.back.clear(); this.front.clear();
       this.h3.pose(a, ma, moving, muzzle, this.weapon, this.c.x, this.c.y);
       this.h3tex?.refresh();

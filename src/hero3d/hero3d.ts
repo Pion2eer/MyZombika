@@ -28,17 +28,33 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 // ───────── общее: один WebGL-рендерер на всех героев, модель грузится один раз ─────────
 let renderer: THREE.WebGLRenderer | null = null;
 let template: Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }> | null = null;
+let noGL = false;
 function getRenderer() {
+  if (noGL) throw new Error("no WebGL");
   if (!renderer) {
+    noGL = true;
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false });
     renderer.setPixelRatio(1);
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    noGL = false;
   }
   return renderer;
 }
 function getModel() {
-  if (!template) template = new Promise((ok, fail) => new GLTFLoader().load(glbUrl, (g) => ok(g), undefined, fail));
+  if (!template) template = new Promise((ok, fail) => {
+    const loader = new GLTFLoader();
+    if (!glbUrl.startsWith("data:")) { loader.load(glbUrl, (g) => ok(g), undefined, fail); return; }
+    // одиночный html: модель вшита как data:. Страницы-песочницы (артефакты) запрещают fetch, поэтому
+    // разбираем base64 сами, а картинки грузим через <img> (ImageBitmapLoader ходит через fetch)
+    try {
+      const bin = atob(glbUrl.slice(glbUrl.indexOf(",") + 1)), buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      const w = window as any, cib = w.createImageBitmap;
+      w.createImageBitmap = undefined;
+      try { loader.parse(buf.buffer, "", (g) => ok(g), fail); } finally { w.createImageBitmap = cib; }
+    } catch (e) { fail(e); }
+  });
   return template;
 }
 
@@ -111,6 +127,8 @@ export class Hero3D {
   readonly canvas: HTMLCanvasElement;
   readonly footX = FOOT_X / BOX; readonly footY = FOOT_Y / BOX; readonly scale = 1 / RES;
   ready = false;
+  /** модель не загрузилась — игра оставит старого героя */
+  failed = false;
   private ctx: CanvasRenderingContext2D;
   /** силуэт для обводки (как у остальной графики игры) */
   private sil: HTMLCanvasElement; private silCtx: CanvasRenderingContext2D;
@@ -149,7 +167,7 @@ export class Hero3D {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5f50, 1.7));
     const sun = new THREE.DirectionalLight(0xfff4e0, 3.0); sun.position.set(-2, 4, 3); this.scene.add(sun);
     this.scene.add(this.hero);
-    getModel().then((g) => this.setup(g)).catch((e) => console.warn("hero3d: model failed", e));
+    getModel().then((g) => this.setup(g)).catch((e) => { this.failed = true; console.warn("hero3d: model failed", e); });
   }
 
   private setup(g: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }) {
@@ -382,7 +400,8 @@ export class Hero3D {
       this.curl(hl);
     }
     // в холст
-    const r = getRenderer();
+    let r: THREE.WebGLRenderer;
+    try { r = getRenderer(); } catch (e) { this.failed = true; this.ready = false; console.warn("hero3d: no WebGL", e); return; }
     if (r.domElement.width !== this.canvas.width) r.setSize(this.canvas.width, this.canvas.height, false);
     r.render(this.scene, this.cam);
     const W = this.canvas.width, c = this.ctx, sc = this.silCtx;
