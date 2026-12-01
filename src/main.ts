@@ -3533,8 +3533,10 @@ class Game extends Phaser.Scene {
       } else if (ml > 0.1) this.aimA = Phaser.Math.Angle.RotateTo(this.aimA, this.moveA, 6 * dt);
     } else {
       const w = cam.getWorldPoint(this.mouse.x, this.mouse.y);
-      this.aimA = Math.atan2(w.y - (this.py + gunZ), w.x - this.px);
-      aimDist = Math.hypot(w.y - (this.py + gunZ), w.x - this.px);
+      // 3D-герой целится от своего вскинутого дула: ствол, лазер и пули идут ровно в курсор
+      const af = this.player.h3?.ready ? this.player.h3.aimFrom(this.aimA) : { x: 0, y: gunZ };
+      this.aimA = Math.atan2(w.y - (this.py + af.y), w.x - (this.px + af.x));
+      aimDist = Math.hypot(w.y - (this.py + af.y), w.x - (this.px + af.x));
       firing = this.input.activePointer.leftButtonDown() && !this.input.activePointer.wasTouch;
     }
 
@@ -3809,7 +3811,11 @@ class Game extends Phaser.Scene {
     let lc = ca, ls = sa;
     // лазер идёт строго по стволу: наготове — вниз, при стрельбе ствол сам доворачивает на прицел
     let dot = false;
-    if (mo && L > 0 && mo.k > 1e-3) { lc = mo.dx; ls = mo.dy; if (mo.reach < L) { L = mo.reach; dot = true; } }
+    if (mo && L > 0 && mo.k > 1e-3) {
+      lc = mo.dx; ls = mo.dy;
+      if (!S.touch) { const af = this.player.h3!.aimFrom(this.aimA); L = Math.max(20, aimDist - ((mo.x - af.x) * ca + (mo.y - af.y) * sa)); }
+      if (mo.reach < L) { L = mo.reach; dot = true; }
+    }
     if (settings.aim) for (let t = 0; t < L; t += 14) {
       const t2 = Math.min(L, t + 7);
       g.lineStyle(1.6, 0xff4030, 0.55 * (1 - t / (L + 60))).lineBetween(sx + lc * t, sy + ls * t, sx + lc * t2, sy + ls * t2);

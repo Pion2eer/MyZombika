@@ -318,6 +318,13 @@ export class Hero3D {
     else this.leftT.copy(kb.localToWorld(G.grip.clone()));
   }
 
+  /** дуло в позе стрельбы, м: высота и сдвиг вбок от линии прицела (вправо) — откуда игра целится в курсор */
+  aimH = 1.45; aimS = 0;
+  /** точка на экране (px от ступней), из которой ствол при стрельбе идёт ровно в курсор под углом a */
+  aimFrom(a: number) {
+    const s = PX_PER_M, rx = -Math.sin(a), ry = Math.cos(a);
+    return { x: rx * this.aimS * s, y: ry * this.aimS * s - .8 * this.aimH * s };
+  }
   /** где сейчас дуло на экране, px относительно ступней (x вправо, y вниз; высота уже поднята проекцией) */
   muzzleOff(): { x: number; y: number; dx: number; dy: number; k: number; reach: number } | null {
     const G = this.gun; if (!this.ready || !G) return null;
@@ -397,6 +404,11 @@ export class Hero3D {
       G.kick.position.set(0, 0, -this.recoil * .12);
       this.flashT -= dt; G.flash.visible = this.flashT > 0; if (G.flash.visible) G.flash.material.rotation = Math.random() * 6;
       this.placeGun();
+      if (this.readyW < .15) {
+        // запомнить, где дуло, когда оружие вскинуто (с этой точки игра строит угол на курсор)
+        const m = G.kick.localToWorld(G.muzzle.clone()), ho = this.hero.position, ca = Math.sin(this.aimYaw), sa = Math.cos(this.aimYaw);
+        this.aimH += (m.y - ho.y - this.aimH) * .2; this.aimS += (-(m.x - ho.x) * sa + (m.z - ho.z) * ca - this.aimS) * .2;
+      }
       const ur = this.bone("uar"), lr = this.bone("lar"), hr = this.bone("handR"), ua = this.bone("ual"), la = this.bone("lal"), hl = this.bone("handL");
       if (ur && lr && hr) this.armIK(ur, lr, hr, G.kick.localToWorld(G.handPt.clone()), this.poleR);
       if (ua && la && hl) this.armIK(ua, la, hl, this.leftT.clone(), this.poleL);
