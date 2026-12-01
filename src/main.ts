@@ -3583,14 +3583,14 @@ class Game extends Phaser.Scene {
           const as: number[] = [];
           for (let i = 0; i < W_.pellets; i++) as.push(Math.round((this.aimA + (W_.pellets > 1 ? ((i + Math.random()) / W_.pellets - 0.5) : Math.random() - 0.5) * W_.spread) * 1000) / 1000);
           // пуля летит от героя (чтобы попадать и в упор), видна от дула; высота добавляется при отрисовке
-          const bx = Math.round(this.px + ca * 6), by = Math.round(this.py + sa * 6);
+          let bx = Math.round(this.px + ca * 6), by = Math.round(this.py + sa * 6);
+          // 3D-герой: пуля стартует из дула (путь на земле — под дулом, как у старого героя под стволом),
+          // так что она бьёт туда, куда смотрит курсор
+          // (берём дуло вскинутого оружия: первый выстрел бывает, пока ствол ещё опущен)
+          const mo = this.player.h3?.ready ? this.player.h3.aimFrom(this.aimA) : null;
+          if (mo) { bx = Math.round(this.px + mo.x + ca * mo.f); by = Math.round(this.py + mo.y + sa * mo.f - gunZ); }
           const mine = shotBullets(W_, bx, by, as, NET.role === "client", ak);
-          for (const b of mine) b.own = true;
-          const mo = this.player.h3?.muzzleOff();
-          if (mo) {
-            const mx = this.px + mo.x - bx, my = this.py + mo.y - (by + gunZ), d0 = Math.max(0, mx * ca + my * sa);
-            for (const b of mine) b.mz = { d0, ox: mx - b.dx * d0, oy: my - b.dy * d0 };
-          }
+          for (const b of mine) { b.own = true; if (mo) b.mz = { d0: 0, ox: 0, oy: 0 }; }
           if (W_.shell !== "flame") CS.shots += mine.length;
           this.bullets.push(...mine);
           // гость: пуля у него только для вида, попадания считает хозяин
