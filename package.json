@@ -9,8 +9,10 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@types/three": "^0.160.0",
     "peerjs": "^1.5.4",
-    "phaser": "^3.90.0"
+    "phaser": "^3.90.0",
+    "three": "^0.160.0"
   },
   "devDependencies": {
     "typescript": "^5.8.3",

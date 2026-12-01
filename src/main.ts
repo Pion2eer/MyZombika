@@ -19,6 +19,7 @@ import { PROP_ART, loadPropFiles, makePropArt, type PropArt } from "./propArt";
 import { buildHouse, hull, inHouse, wDist, wLocal, wWorld, type House, type WallBox } from "./house";
 import { NET, host as netHost, join as netJoin, send, leave as netLeave, drop as netDrop } from "./net";
 import { Lighting, SHADOW, SHADOW_ALPHA, artFootprint, silTex, type Circle } from "./light";
+import { Hero3D } from "./hero3d/hero3d";
 import { ARM_V, ARM_Z, PAL_HERO, PAL_ZOMBIE_A, PAL_ZOMBIE_B, armorVox, ammoVox, bossBody2, bossHead2, grenadeVox, medkitVox, heroBody, heroHead, renderStack, torsoOf, setPalette, type Palette } from "./heroStack";
 
 let W = 3000, H = 3000; // размер мира, px (в сюжете — длинная вертикальная полоса)
@@ -53,6 +54,9 @@ const freshCS = (ch: number): ChStats => ({ ch, kills: 0, dmg: 0, shots: 0, hits
 let CS = freshCS(-1);
 const VOX = 1.0, K = 3, DZ = 0.8, FRAMES = 64; // воксель = 1 px мира; атлас 64 поворота
 const lift = (z: number) => -z * DZ * VOX;
+/** 3D-герой вместо срезов (ветка 3D): ?hero=classic — старый герой */
+const USE_3D = new URLSearchParams(location.search).get("hero") !== "classic";
+let h3n = 0;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const TAU = Math.PI * 2;
 const SPRITES = import.meta.glob("./sprites/*.png", { eager: true, query: "?inline", import: "default" }) as Record<string, string>;
@@ -367,6 +371,10 @@ class Humanoid {
   bulk = 1; club = 0;
   /** ползёт без ног: тело опущено на CUT слоёв */
   crawl = false;
+  /** 3D-герой (проба, ветка 3D): рисуется three.js в свой холст вместо стопки срезов */
+  h3: Hero3D | null = null;
+  h3img: Phaser.GameObjects.Image | null = null;
+  h3tex: Phaser.Textures.CanvasTexture | null = null;
   constructor(scene: Phaser.Scene, x: number, y: number, public skin: string, public pal: Palette, public gun: boolean) {
     const bk = `${skin}_body`, hk = `${skin}_head`;
     // тень под ногами — мягкая, того же вида, что и длинная (одна тень, а не две разные)
@@ -383,6 +391,23 @@ class Humanoid {
     this.front = scene.add.graphics();
     this.head = scene.add.image(0, 0, hk, 0).setOrigin(origins[hk].x, origins[hk].y).setScale(VOX / K);
     this.c = scene.add.container(x, y, [shadow, ...this.feet, this.back, this.body, this.front, this.head]);
+    if (gun && USE_3D && scene.scene.key === "game" && (skin === "hero" || skin === "mate")) this.make3d(scene);
+  }
+  /** заменить стопку срезов 3D-моделью: картинка из холста three.js стоит в том же контейнере, тень — её чёрный силуэт */
+  private make3d(scene: Phaser.Scene) {
+    const h = (this.h3 = new Hero3D()), key = `h3_${++h3n}`;
+    this.h3tex = scene.textures.addCanvas(key, h.canvas)!;
+    this.h3img = scene.add.image(0, 0, key).setOrigin(h.footX, h.footY).setScale(h.scale);
+    this.c.add(this.h3img);
+    const sImg = scene.make.image({ key }, false).setOrigin(h.footX, 1 - h.footY).setScale(h.scale).setFlipY(true).setTintFill(0x000000);
+    this.castIn.add(sImg);
+    for (const o of [this.body, this.head, this.sBody, this.sHead, this.sArms, ...this.feet]) o.setVisible(false);
+    // серый оттенок у павшего, белая вспышка — как у тела
+    scene.events.on("postupdate", () => {
+      if (!this.h3img) return;
+      const b = this.body;
+      if (b.isTinted) { if (b.tintFill) this.h3img.setTintFill(b.tintTopLeft); else this.h3img.setTint(b.tintTopLeft); } else this.h3img.clearTint();
+    });
   }
   /** модель в d раз детальнее (сетка d×32): картинки срезов рисуются в 1/d масштаба */
   detail(d: number) {
@@ -391,6 +416,12 @@ class Humanoid {
   }
   /** a — куда смотрит тело/голова, ma — куда идёт, ph — фаза шага, moving — идёт ли; muzzle — вспышка. */
   pose(a: number, ma: number, ph: number, moving: number, muzzle = false, sway = 0) {
+    if (this.h3) {
+      this.back.clear(); this.front.clear();
+      this.h3.pose(a, ma, moving, muzzle, this.weapon, this.c.x, this.c.y);
+      this.h3tex?.refresh();
+      return;
+    }
     this.body.setFrame(frameOf(a + sway * 0.12));
     this.head.setFrame(frameOf(a - sway * 0.2));
     this.sBody.setFrame(this.body.frame.name);
