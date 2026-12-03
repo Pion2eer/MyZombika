@@ -56,7 +56,9 @@ const VOX = 1.0, K = 3, DZ = 0.8, FRAMES = 64; // воксель = 1 px мира
 const lift = (z: number) => -z * DZ * VOX;
 /** 3D-герой вместо срезов (ветка 3D): ?hero=classic — старый герой */
 const USE_3D = new URLSearchParams(location.search).get("hero") !== "classic";
-let h3n = 0;
+let h3n = 0, h3mates = 0;
+/** сдвиг оттенка формы напарников: синяя, зелёная, лиловая, красная */
+const MATE_HUES = [175, 75, 255, 320];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const TAU = Math.PI * 2;
 const SPRITES = import.meta.glob("./sprites/*.png", { eager: true, query: "?inline", import: "default" }) as Record<string, string>;
@@ -395,7 +397,9 @@ class Humanoid {
   }
   /** заменить стопку срезов 3D-моделью: картинка из холста three.js стоит в том же контейнере, тень — её чёрный силуэт */
   private make3d(scene: Phaser.Scene) {
-    const h = (this.h3 = new Hero3D()), key = `h3_${++h3n}`;
+    // напарники — каждый в своей форме (оттенок по очереди появления)
+    const hue = this.skin === "mate" ? MATE_HUES[h3mates++ % MATE_HUES.length] : 0;
+    const h = (this.h3 = new Hero3D(hue)), key = `h3_${++h3n}`;
     this.h3tex = scene.textures.addCanvas(key, h.canvas)!;
     this.h3img = scene.add.image(0, 0, key).setOrigin(h.footX, h.footY).setScale(h.scale);
     this.c.add(this.h3img);
@@ -1318,9 +1322,12 @@ class Game extends Phaser.Scene {
           if (b.clip <= 0) { b.rel = 1.8; b.clip = 30; }
           else {
             b.clip--; b.fireT = rand(0.13, 0.24);
-            const a = Math.round((m.aimA + (Math.random() - 0.5) * 0.12) * 1000) / 1000;
-            const bx = Math.round(m.x + Math.cos(a) * 6), by = Math.round(m.y + Math.sin(a) * 6);
-            this.bullets.push(...shotBullets(BOT_GUN, bx, by, [a], false));
+            let a = Math.round((m.aimA + (Math.random() - 0.5) * 0.12) * 1000) / 1000;
+            let bx = Math.round(m.x + Math.cos(a) * 6), by = Math.round(m.y + Math.sin(a) * 6);
+            const gs = this.gunStart(m.hum, m.x, m.y, a);
+            // 3D-бот: из-под дула и прямо в цель
+            if (gs) { bx = gs.x; by = gs.y; a = Math.round((Math.atan2(b.tgt.y - by, b.tgt.x - bx) + (Math.random() - 0.5) * 0.12) * 1000) / 1000; }
+            this.bullets.push(...shotBullets(BOT_GUN, bx, by, [a], false).map((q) => (gs ? { ...q, mz: { d0: 0, ox: 0, oy: 0 } } : q)));
             m.muzzle = 0.06; m.hum.recoil = 1;
             sfx("shot", this.near(m.x, m.y) * 0.55);
             if (NET.role === "host") send({ t: "fx", k: "shot", who: m.id, x: bx, y: by, as: [a], w: "rifle" });
@@ -2477,6 +2484,12 @@ class Game extends Phaser.Scene {
     S.reload = w.reload;
     sfx("reload");
   }
+  /** откуда летит пуля 3D-героя: путь на земле под вскинутым дулом (рисуется на высоте дула) */
+  gunStart(h: Humanoid, x: number, y: number, a: number) {
+    const h3 = h.h3; if (!h3?.ready) return null;
+    const af = h3.aimFrom(a), gz = lift(9);
+    return { x: Math.round(x + af.x + Math.cos(a) * af.f), y: Math.round(y + af.y + Math.sin(a) * af.f - gz) };
+  }
   selectWeapon(i: number) {
     if (S.over || S.chatOpen || this.dead || i === S.weapon || !S.owned[i]) return;
     S.weapon = i;
@@ -3587,8 +3600,8 @@ class Game extends Phaser.Scene {
           // 3D-герой: пуля стартует из дула (путь на земле — под дулом, как у старого героя под стволом),
           // так что она бьёт туда, куда смотрит курсор
           // (берём дуло вскинутого оружия: первый выстрел бывает, пока ствол ещё опущен)
-          const mo = this.player.h3?.ready ? this.player.h3.aimFrom(this.aimA) : null;
-          if (mo) { bx = Math.round(this.px + mo.x + ca * mo.f); by = Math.round(this.py + mo.y + sa * mo.f - gunZ); }
+          const mo = this.gunStart(this.player, this.px, this.py, this.aimA);
+          if (mo) { bx = mo.x; by = mo.y; }
           const mine = shotBullets(W_, bx, by, as, NET.role === "client", ak);
           for (const b of mine) { b.own = true; if (mo) b.mz = { d0: 0, ox: 0, oy: 0 }; }
           if (W_.shell !== "flame") CS.shots += mine.length;
@@ -4173,7 +4186,7 @@ class Game extends Phaser.Scene {
         const as = (m.as as number[]).slice(0, w.pellets).map(Number);
         // урон и пробитие — с улучшениями гостя
         const dm = Phaser.Math.Clamp(Number(m.dm) || 1, 1, 3), pc = Phaser.Math.Clamp(m.pc | 0, 0, 1), ak = Phaser.Math.Clamp(m.ak | 0, 0, 2);
-        this.bullets.push(...shotBullets(w, m.x, m.y, as, false, ak).map((b) => ({ ...b, dmg: b.dmg * dm, pierce: w.shell === "flame" ? b.pierce : pc })));
+        this.bullets.push(...shotBullets(w, m.x, m.y, as, false, ak).map((b) => ({ ...b, dmg: b.dmg * dm, pierce: w.shell === "flame" ? b.pierce : pc, mz: mt.hum.h3?.ready ? { d0: 0, ox: 0, oy: 0 } : undefined })));
         sfx(w.sound, this.near(m.x, m.y) * 0.8);
         send({ t: "fx", k: "shot", who: from, x: m.x, y: m.y, as, w: w.id, ak }, undefined, from);
       } else if (m.t === "saw") {
@@ -4233,8 +4246,8 @@ class Game extends Phaser.Scene {
       case "fx":
         if (m.k === "shot") {
           const w = WEAPONS[m.w as WeaponId] ?? WEAPONS.rifle;
-          this.bullets.push(...shotBullets(w, m.x, m.y, Array.isArray(m.as) ? m.as : [m.a], true, m.ak | 0));
-          const mt = this.mates.get(m.who);
+          const mt = this.mates.get(m.who), m3 = mt?.hum.h3?.ready;
+          this.bullets.push(...shotBullets(w, m.x, m.y, Array.isArray(m.as) ? m.as : [m.a], true, m.ak | 0).map((b) => (m3 ? { ...b, mz: { d0: 0, ox: 0, oy: 0 } } : b)));
           if (mt) { mt.muzzle = 0.06; mt.hum.recoil = 1; }
           sfx(w.sound, this.near(m.x, m.y) * 0.8);
         }

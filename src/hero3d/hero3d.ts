@@ -15,11 +15,11 @@ const BOX = 120, FOOT_X = 60, FOOT_Y = 80;
 /** во сколько раз холст детальнее мира (камера игры приближает до ×2.3) */
 const RES = 3;
 
-type Hold = "rifle" | "shotgun" | "pistol";
+type Hold = "rifle" | "shotgun" | "pistol" | "launcher";
 type Model = "rifle" | "shotgun" | "pistol" | "grenade" | "bazooka" | "flamer" | "saw";
-const HOLD: Record<string, Hold> = { rifle: "rifle", shotgun: "shotgun", pistol: "pistol", grenade: "pistol", bazooka: "rifle", flamer: "rifle", saw: "rifle" };
+const HOLD: Record<string, Hold> = { rifle: "rifle", shotgun: "shotgun", pistol: "pistol", grenade: "pistol", bazooka: "launcher", flamer: "rifle", saw: "rifle" };
 /** где кисти на оружии (единицы модели оружия, +Z — ствол): [правая, левая] */
-const HANDS: Record<Hold, [number[], number[]]> = { pistol: [[-.1, -.14, -.12], [.1, -.2, -.02]], rifle: [[-.2, -.08, -.17], [.13, -.24, .38]], shotgun: [[-.2, -.08, -.19], [.1, -.15, .56]] };
+const HANDS: Record<Hold, [number[], number[]]> = { pistol: [[-.1, -.14, -.12], [.1, -.2, -.02]], rifle: [[-.2, -.08, -.17], [.13, -.24, .38]], shotgun: [[-.2, -.08, -.19], [.1, -.15, .56]], launcher: [[-.14, -.16, .02], [.12, -.14, .42]] };
 const B = { spine: "mixamorigSpine1", chest: "mixamorigSpine2", head: "mixamorigHead", ual: "mixamorigLeftArm", uar: "mixamorigRightArm", lal: "mixamorigLeftForeArm", lar: "mixamorigRightForeArm", fl: "mixamorigLeftFoot", fr: "mixamorigRightFoot", handL: "mixamorigLeftHand", handR: "mixamorigRightHand" };
 const UPPER = /^mixamorig(Spine|Neck|Head|Left(Shoulder|Arm|ForeArm|Hand)|Right(Shoulder|Arm|ForeArm|Hand))/;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -121,6 +121,27 @@ function buildGun(type: Model, hold: Hold): Gun {
   return { mount, kick, muzzle, pump, flash, handPt, grip, buttT: mn, handT: handPt.z };
 }
 
+// ───────── другая форма: та же текстура со сдвигом оттенка (одна на каждый оттенок) ─────────
+const recolored = new Map<string, THREE.Texture>();
+function recolor(root: THREE.Object3D, hue: number) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh; if (!m.isMesh) return;
+    const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
+      const src = (mt as THREE.MeshStandardMaterial).map; if (!src || !src.image) return mt;
+      const key = src.uuid + ":" + hue;
+      let tex = recolored.get(key);
+      if (!tex) {
+        const img = src.image as CanvasImageSource & { width: number; height: number }, c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height; const x = c.getContext("2d")!;
+        x.filter = `hue-rotate(${hue}deg) saturate(1.25)`; x.drawImage(img, 0, 0);
+        tex = src.clone(); tex.source = new THREE.Source(c); tex.needsUpdate = true; // clone делит Source с оригиналом — свой обязателен recolored.set(key, tex);
+      }
+      const n = (mt as THREE.MeshStandardMaterial).clone(); n.map = tex; return n;
+    });
+    m.material = Array.isArray(m.material) ? mats : mats[0];
+  });
+}
+
 // ───────── сам герой ─────────
 export class Hero3D {
   /** холст, который Phaser берёт как текстуру */
@@ -150,7 +171,8 @@ export class Hero3D {
   private last = 0; private lx = NaN; private ly = NaN;
   private poleR = new THREE.Vector3(); private poleL = new THREE.Vector3(); private leftT = new THREE.Vector3();
 
-  constructor() {
+  /** hue — сдвиг цвета формы в градусах (напарники в другой форме), 0 — как у модели */
+  constructor(private hue = 0) {
     this.canvas = document.createElement("canvas");
     this.canvas.width = this.canvas.height = BOX * RES;
     this.ctx = this.canvas.getContext("2d")!;
@@ -173,6 +195,7 @@ export class Hero3D {
   private setup(g: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }) {
     const inner = skClone(g.scene); inner.rotation.y = Math.PI; // модель смотрит в −Z
     this.hero.add(inner);
+    if (this.hue) recolor(inner, this.hue);
     inner.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.frustumCulled = false; if ((o as THREE.Bone).isBone || o.name) this.bones[o.name] = this.bones[o.name] || o; });
     // рост 1.8 м по модели в позе связки
     this.hero.updateMatrixWorld(true);
@@ -292,6 +315,14 @@ export class Hero3D {
       const pR = C.clone().addScaledVector(f, .5 * L).addScaledVector(right, .02).addScaledVector(UP, -.72 * L);
       hp = pF.lerp(pR, w);
       fwdW = f.clone().lerp(f.clone().multiplyScalar(.55).addScaledVector(UP, -.85).normalize(), w).normalize();
+    } else if (this.hold === "launcher") {
+      // базука лежит трубой на правом плече: низ трубы чуть позади рукояти — на плечо; наготове ствол чуть опущен
+      fwdW = f.clone().addScaledVector(UP, -.3 * w).normalize();
+      const upL = UP.clone().addScaledVector(fwdW, -UP.dot(fwdW)).normalize();
+      const qL = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fwdW.clone().cross(upL).negate(), upL, fwdW));
+      const contact = new THREE.Vector3(0, -.01, -.12).multiplyScalar(sc).applyQuaternion(qL);
+      const top = S.clone().addScaledVector(UP, .07).addScaledVector(right, .02);
+      hp = top.sub(contact).add(G.handPt.clone().multiplyScalar(sc).applyQuaternion(qL));
     } else {
       const Bt = S.clone().addScaledVector(f, .04 * L).addScaledVector(right, .02 * L).addScaledVector(UP, -.04 * L);
       const hpF = Bt.addScaledVector(f, stock);
@@ -299,7 +330,7 @@ export class Hero3D {
       const dR = f.clone().multiplyScalar(.6).addScaledVector(right, -.6).addScaledVector(UP, -.38).normalize();
       hp = hpF.lerp(hpR, w); fwdW = f.clone().lerp(dR, w).normalize();
     }
-    const upW = UP.clone().lerp(f, w * .4); upW.addScaledVector(fwdW, -upW.dot(fwdW)).normalize();
+    const upW = UP.clone().lerp(f, this.hold === "launcher" ? 0 : w * .4); upW.addScaledVector(fwdW, -upW.dot(fwdW)).normalize();
     const gm = new THREE.Matrix4().makeBasis(fwdW, upW, fwdW.clone().cross(upW));
     const gb = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0));
     const q = new THREE.Quaternion().setFromRotationMatrix(gm.multiply(gb.transpose()));
