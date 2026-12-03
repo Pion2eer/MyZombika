@@ -376,6 +376,8 @@ class Humanoid {
   /** 3D-герой (проба, ветка 3D): рисуется three.js в свой холст вместо стопки срезов */
   h3: Hero3D | null = null;
   h3img: Phaser.GameObjects.Image | null = null;
+  /** когда позу задавали в последний раз: павшего не позируют — тогда 3D-модель лежит */
+  posedT = 0;
   h3tex: Phaser.Textures.CanvasTexture | null = null;
   constructor(scene: Phaser.Scene, x: number, y: number, public skin: string, public pal: Palette, public gun: boolean) {
     const bk = `${skin}_body`, hk = `${skin}_head`;
@@ -415,6 +417,8 @@ class Humanoid {
       if (!this.h3.ready) return;
       if (!shown) { shown = true; this.h3img.setVisible(true); sImg.setVisible(true); for (const o of [this.body, this.head, this.sBody, this.sHead, this.sArms, ...this.feet]) o.setVisible(false); }
       const b = this.body;
+      // павший (серый) — 3D-модель падает навзничь
+      if (b.isTinted && !b.tintFill && performance.now() - this.posedT > 150) { this.h3.lie(); this.h3tex?.refresh(); }
       if (b.isTinted) { if (b.tintFill) this.h3img.setTintFill(b.tintTopLeft); else this.h3img.setTint(b.tintTopLeft); } else this.h3img.clearTint();
     });
   }
@@ -425,6 +429,7 @@ class Humanoid {
   }
   /** a — куда смотрит тело/голова, ma — куда идёт, ph — фаза шага, moving — идёт ли; muzzle — вспышка. */
   pose(a: number, ma: number, ph: number, moving: number, muzzle = false, sway = 0) {
+    this.posedT = performance.now();
     if (this.h3?.ready) {
       this.back.clear(); this.front.clear();
       this.h3.pose(a, ma, moving, muzzle, this.weapon, this.c.x, this.c.y);

@@ -11,9 +11,10 @@ import glbUrl from "./vanguard.glb?url";
 /** px мира на метр (рост 1.8 м ≈ 47 px высоты) */
 export const PX_PER_M = 36;
 /** окно холста в px мира и где в нём ступни героя */
-const BOX = 120, FOOT_X = 60, FOOT_Y = 80;
-/** во сколько раз холст детальнее мира (камера игры приближает до ×2.3) */
-const RES = 3;
+const BOX = 140, FOOT_X = 70, FOOT_Y = 92;
+/** во сколько раз холст детальнее мира: камера игры приближает до ×2.3, плюс плотность пикселей экрана —
+ *  иначе картинку растягивают и она мылится */
+const RES = Math.max(3, Math.min(5, Math.round(2.3 * (window.devicePixelRatio || 1))));
 
 type Hold = "rifle" | "shotgun" | "pistol" | "launcher";
 type Model = "rifle" | "shotgun" | "pistol" | "grenade" | "bazooka" | "flamer" | "saw";
@@ -393,7 +394,8 @@ export class Hero3D {
     let d = wrap(target - this.legsYaw); const step = (Math.abs(d) > 1.5 ? 14 : 9) * dt;
     if (Math.abs(d) > 2.2) { const rel = wrap(this.aimYaw - this.legsYaw); if (rel * d < 0 && Math.abs(rel) > .15) d -= Math.sign(d) * Math.PI * 2; }
     this.legsYaw = wrap(this.legsYaw + Math.max(-step, Math.min(step, d)));
-    this.hero.rotation.y = this.legsYaw;
+    if (this.fall) { this.fall = 0; this.hero.position.y = 0; if (this.gun) this.gun.mount.visible = true; }
+    this.hero.quaternion.setFromAxisAngle(UP, this.legsYaw);
     this.setLegs(clip); if (this.legs) this.legs.timeScale = rate;
     this.idleW += ((moving > .1 ? 0 : 1) - this.idleW) * Math.min(1, dt * 3);
     // выстрел: отдача, вспышка, у дробовика — передёрнуть цевьё
@@ -452,7 +454,24 @@ export class Hero3D {
       else this.orientHand(hl, gR.clone().addScaledVector(gU, -.25).addScaledVector(gF, -.15), gU.clone().addScaledVector(gF, .2));
       this.curl(hl);
     }
-    // в холст
+    this.draw();
+  }
+  private fall = 0; private lastLie = 0;
+  /** павший: валится на бок, спиной к тому, куда смотрел (вбок — чтобы на экране было видно, что лежит), оружие выпадает */
+  lie() {
+    if (!this.ready) return;
+    const now = performance.now(), dt = Math.min(.1, this.lastLie && now - this.lastLie < 200 ? (now - this.lastLie) / 1000 : 1 / 60); this.lastLie = now;
+    if (this.fall >= 1 && this.gun && !this.gun.mount.visible) return; // уже лежит — картинка не меняется
+    this.fall = Math.min(1, this.fall + dt * 2.6);
+    const e = 1 - (1 - this.fall) * (1 - this.fall);
+    const side = Math.sin(this.legsYaw) > 0 ? 1 : -1; // смотрел на восток — падает на запад, и наоборот
+    this.hero.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), side * e * Math.PI / 2 * .96).multiply(new THREE.Quaternion().setFromAxisAngle(UP, this.legsYaw));
+    this.hero.position.y = .12 * e;
+    if (this.gun) this.gun.mount.visible = this.fall < .35;
+    this.hero.updateMatrixWorld(true);
+    this.draw();
+  }
+  private draw() {
     let r: THREE.WebGLRenderer;
     try { r = getRenderer(); } catch (e) { this.failed = true; this.ready = false; console.warn("hero3d: no WebGL", e); return; }
     if (r.domElement.width !== this.canvas.width) r.setSize(this.canvas.width, this.canvas.height, false);
