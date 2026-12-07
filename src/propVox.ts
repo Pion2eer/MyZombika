@@ -2,6 +2,10 @@
 // слои рисуются друг над другом со сдвигом вверх — псевдо-3D. Каждая модель рендерится при загрузке
 // в 8 поворотов (кадры одной текстуры «sv_<имя>»), на карте ставится картинкой с поворотом по вкусу.
 import Phaser from "phaser";
+// модели, сделанные в Sculta (tools/sculta/*.sculta → OBJ → tools/sculta/vox.py → src/sculta/*.json)
+import scBarrel from "./sculta/barrel.json";
+import scGenerator from "./sculta/generator.json";
+import scTank from "./sculta/tank.json";
 
 interface PV { nx: number; ny: number; nz: number; c: Int32Array }
 type Col = number;
@@ -125,7 +129,22 @@ function car(nx: number, ny: number, paint: number, o: { burnt?: boolean; police
 const STRAW = 0xd8b050, STRAW_D = 0xa8822c, WOOD = 0x9a6a38, WOOD_D = 0x6a4420, STONE = 0x9a968c, STONE_D = 0x6e6a62, IRON = 0x5a5a58, IRON_L = 0x8a8a86;
 const RED = 0xc83828, ORANGE = 0xf08a20, WHITE = 0xeeeae0, GREEN = 0x4a7a34, OLIVE = 0x5e6e2c, BLUE = 0x3a6ab8, YEL = 0xf0c030, BLACK = 0x2a2824;
 
+/** воксели из Sculta: v — строка z-y-x, «.» пусто, буква — индекс палитры */
+function fromVox(d: { nx: number; ny: number; nz: number; pal: string[]; v: string }, j = 0.1) {
+  const m = new Model(d.nx, d.ny, d.nz), pal = d.pal.map((h) => parseInt(h, 16));
+  let i = 0;
+  for (let z = 0; z < d.nz; z++) for (let y = 0; y < d.ny; y++) for (let x = 0; x < d.nx; x++, i++) {
+    const ch = d.v.charCodeAt(i);
+    if (ch !== 46) m.set(x, y, z, jit(pal[ch - 97], x, y, z, j));
+  }
+  return m;
+}
+
 const MODELS: Record<string, () => Model> = {
+  // ── из Sculta (проба) ──
+  sc_barrel: () => fromVox(scBarrel),
+  sc_generator: () => fromVox(scGenerator),
+  sc_tank: () => fromVox(scTank),
   // ── машины ──
   car_red: () => car(64, 30, 0xb83a2a),
   car_teal: () => car(58, 28, 0x3a8a8a),
@@ -268,6 +287,7 @@ const MODELS: Record<string, () => Model> = {
 export const SLICE_PROPS = Object.keys(MODELS);
 /** размер в мире (шаг вокселя 1 px): радиус для столкновений и «низкий» ли предмет (через него летят пули) */
 export const SLICE_INFO: Record<string, { r: number; low?: boolean }> = {
+  sc_barrel: { r: 7 }, sc_generator: { r: 11 }, sc_tank: { r: 14 },
   car_red: { r: 14 }, car_teal: { r: 13 }, car_burnt: { r: 14 }, car_police: { r: 14 }, van: { r: 15 }, bus: { r: 17 },
   hay_round: { r: 10 }, hay_block: { r: 11 }, well: { r: 12 }, cart: { r: 13 }, stump: { r: 7, low: true }, pumpkins: { r: 9, low: true }, scarecrow: { r: 5 }, logs: { r: 12 }, gravestone: { r: 6 },
   cone: { r: 5, low: true }, barrier: { r: 12 }, fuel_pump: { r: 8 }, sign_post: { r: 4 },

@@ -1,0 +1,10 @@
+# бочка 200 л: 1 единица = 1 воксель игры
+body = revolve([(0,0.4),(5.6,0.4),(6.2,1.2),(6.2,16.8),(5.6,17.6),(0,17.6)], segs=48)
+  | cut(cyl(5.2, 2, z0=17.0))
+  | mat("red_paint", color=(0.78,0.22,0.16), roughness=0.6)
+ribs = torus(6.2, 0.55, at=(0,0,6)) | add(torus(6.2, 0.55, at=(0,0,12)))
+  | add(torus(5.9, 0.5, at=(0,0,17.3))) | add(torus(5.9, 0.5, at=(0,0,0.7)))
+  | mat("dark_red", color=(0.5,0.12,0.08), roughness=0.5)
+stripe = pipe(6.3, 6.0, 1.6, z0=8.2) | mat("yellow", color=(0.95,0.75,0.2))
+bung = cyl(1.0, 1.2, z0=16.6, at=(2.8,1.2,0)) | add(cyl(0.6, 1.0, z0=16.6, at=(-3,-1.5,0)))
+  | mat("steel", color=(0.6,0.6,0.58), metallic=0.8, roughness=0.3)
